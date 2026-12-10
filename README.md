@@ -1,6 +1,6 @@
 # Conduit
 
-A lightweight, high-performance Java messaging library for distributed microservices communication. Conduit provides a unified abstraction over different message transport mechanisms (Redis, RabbitMQ) with support for broadcast/unicast messaging, acknowledgments, and flexible serialization.
+A lightweight, high-performance Java messaging library for distributed microservices communication. Conduit provides a unified abstraction over different message transport mechanisms (Redis, RabbitMQ, NATS) with support for broadcast/unicast messaging, acknowledgments, and flexible serialization.
 
 [![Java](https://img.shields.io/badge/Java-21-blue.svg)](https://openjdk.java.net/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -9,7 +9,7 @@ https://github.com/user-attachments/assets/cc4a9b60-3f68-450d-a652-8db21d36e49f
 
 ## Features
 
-- **Multiple Transport Backends**: Redis (PubSub) and RabbitMQ (AMQP) implementations
+- **Multiple Transport Backends**: Redis (PubSub), RabbitMQ (AMQP) and NATS implementations
 - **Flexible Messaging Patterns**:
   - Broadcast (pub/sub to all instances)
   - Unicast (direct messaging to specific instance)
@@ -36,6 +36,8 @@ dependencies {
     implementation("fr.traqueur.conduit:conduit-redis")      // Redis transport
     // OR
     implementation("fr.traqueur.conduit:conduit-rabbitmq")  // RabbitMQ transport
+    // OR
+    implementation("fr.traqueur.conduit:conduit-nats")      // NATS transport
 }
 ```
 
@@ -69,6 +71,8 @@ dependencies {
     implementation 'fr.traqueur.conduit:conduit-redis:3.0.0'
     // OR
     implementation 'fr.traqueur.conduit:conduit-rabbitmq:3.0.0'
+    // OR
+    implementation 'fr.traqueur.conduit:conduit-nats:3.0.0'
 }
 ```
 
@@ -306,6 +310,42 @@ Publishing uses publisher confirms. A refused publication (nack, `ACCESS_REFUSED
 fails the future returned by `send`. A RabbitMQ user confined to one prefix
 (`set_permissions ... "^prod:.*" "^prod:.*" "^prod:.*"`) cannot touch another environment.
 
+### NATS
+
+```java
+import fr.traqueur.conduit.nats.NatsConfig;
+import fr.traqueur.conduit.nats.NatsTransport;
+
+// Localhost (default)
+NatsConfig config = NatsConfig.localhost();
+
+// With authentication, and how long a publish waits for the server (default 10 seconds)
+NatsConfig config = NatsConfig.of("nats.example.com", 4222, "lobby", "pass")
+    .withTimeout(Duration.ofSeconds(5));
+
+NatsTransport transport = new NatsTransport(config);
+
+// Or from jnats Options (TLS, NKeys, credentials file, cluster...)
+NatsTransport transport = new NatsTransport(options);
+
+// Or on the application's own connection, which the transport never closes,
+// with every subject prefixed so environments sharing one server do not see each other
+NatsTransport transport = NatsTransport.builder()
+    .connection(applicationConnection)
+    .channelPrefix("prod.")
+    .build();
+```
+
+Subjects are `<prefix><channel>` (broadcast) and `<prefix><channel>.<instanceId>` (unicast).
+NATS Core confirms nothing by itself, so the transport asks: a publish completes on the `PONG`
+of the `PING` that follows it, and fails with `NatsPermissionException` if the server refused the
+subject in between; a unicast is a request that the recipient's transport answers on arrival,
+and the server's "no responders" fails it with `NoRouteException`. With a prefix ending in a dot,
+a user allowed `prod.>` (publish and subscribe) cannot touch another environment; the
+connection opened from a `NatsConfig` keeps its reply inboxes under the prefix (`prod._INBOX.`),
+so it needs no other permission. With your own `Options` or connection, the recipients of a
+unicast must be allowed to publish on your inbox prefix.
+
 ## Advanced Usage
 
 ### Wire Names
@@ -503,6 +543,7 @@ conduit.registerHandler(MyPacket.class, (packet, ackCallback) -> {
 
 - **Redis**: Uses Lettuce async client with PubSub. Unicast via `channel:instanceId` pattern.
 - **RabbitMQ**: Uses AMQP client with fanout exchanges (broadcast) and direct exchanges (unicast). Publishes with confirms on a thread of its own, so `send` never blocks the caller.
+- **NATS**: Uses jnats with one dispatcher. Publishes and confirms (`PING`/`PONG`, permission violations) on a thread of its own; a unicast is a request answered with a delivery receipt.
 - **In-memory** (`InMemoryBus`, in `conduit-core`): the same semantics in-process, for tests.
 
 ACKs travel back on one reply channel per instance (`<defaultChannel>:ack`, unicast to the
@@ -546,13 +587,14 @@ transport; a transport module only provides `newTransport()`.
 - **Serialization**: JSON is convenient but consider binary formats for high-throughput scenarios
 - **Channel Count**: Limit custom channels to avoid resource overhead
 - **ACK Usage**: Only use acknowledgments when delivery confirmation is required
-- **Connection Pooling**: Both Redis and RabbitMQ transports handle connection pooling internally
+- **Connections**: Every transport opens few connections (Redis two, RabbitMQ and NATS one) and shares them
 
 ## Requirements
 
 - Java 21 or higher
 - Redis 6+ (for Redis transport)
 - RabbitMQ 3.8+ (for RabbitMQ transport)
+- NATS Server 2.2+ (for NATS transport: "no responders")
 
 ## Building from Source
 

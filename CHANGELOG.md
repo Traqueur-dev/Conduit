@@ -65,6 +65,11 @@ does not change: instances on 3.0.0 and on 2.0.0 can share a bus during the upgr
 
 ### Added
 
+- **NATS transport** (`conduit-nats`, jnats 2.27.0): `NatsTransport` from a `NatsConfig`, jnats
+  `Options` or a provided `Connection` (never closed), with a channel prefix. Publishes are
+  confirmed by a round trip and fail on a permission violation (`NatsPermissionException`); a
+  unicast is a request answered on arrival, so one without recipient fails with
+  `NoRouteException`. It runs the shared suite, and is in the BOM.
 - `AckResponse.ok()`, `ok(String)`, `fail(String)`.
 - The `Transport` Javadoc states the threading and close contract.
 - A warning when a `RabbitMQConfig` uses `guest` on a host other than localhost.

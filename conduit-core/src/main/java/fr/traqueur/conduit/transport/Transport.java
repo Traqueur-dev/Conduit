@@ -13,7 +13,8 @@ import java.util.function.BiConsumer;
  *
  * <p>Threads. Handlers passed to {@code subscribe*} are called on the transport's own delivery
  * threads, which may differ per subscription and run concurrently (Redis delivers everything on
- * one I/O thread, RabbitMQ one channel per subscription on a pool): a handler must be
+ * one I/O thread, NATS on one dispatcher thread, RabbitMQ one channel per subscription on a
+ * pool): a handler must be
  * thread-safe and return quickly. {@link fr.traqueur.conduit.core.Conduit} only decodes there,
  * and hands handlers to its own executor. A transport must catch whatever a handler throws so it
  * never breaks its delivery loop, and must never block the caller of {@code broadcast} or

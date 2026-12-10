@@ -103,6 +103,7 @@ sourceSets {
 dependencies {
     "examplesImplementation"(project(":conduit-redis"))
     "examplesImplementation"(project(":conduit-rabbitmq"))
+    "examplesImplementation"(project(":conduit-nats"))
 }
 
 tasks.named("check") {
