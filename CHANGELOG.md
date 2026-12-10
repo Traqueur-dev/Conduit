@@ -14,6 +14,11 @@ does not change: instances on 3.0.0 and on 2.0.0 can share a bus during the upgr
   throws an `UnsupportedOperationException` naming the right method for a targetable or
   acknowledgeable packet, and `sendTo` for a targetable acknowledgeable one, exactly as the
   default methods of the interfaces already did.
+- **A targetable packet is never broadcast, with or without ACK.**
+  `TargetableAcknowledgeablePacket` used to inherit the broadcast `sendWithAck()` and
+  `sendWithAck(timeoutMs)` of `AcknowledgeablePacket`; both now throw an
+  `UnsupportedOperationException`, and so does `Conduit.sendWithAck(packet, timeoutMs)` for such
+  a packet. Use `sendWithAck(targetId)` / `sendWithAck(packet, targetId, timeoutMs)`.
 - `AckResponse.success(packetId...)`, `failure(packetId...)` and `error(...)` are removed: use
   `AckResponse.ok()`, `ok(message)`, `fail(message)` (the id was ignored anyway: Conduit sets the
   id of the request answered).

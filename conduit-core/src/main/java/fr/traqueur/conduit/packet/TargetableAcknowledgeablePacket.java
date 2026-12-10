@@ -53,6 +53,33 @@ public interface TargetableAcknowledgeablePacket extends TargetablePacket, Ackno
     }
     
     /**
+     * Broadcasting is not supported for targetable packets, with or without acknowledgment.
+     * Use {@link #sendWithAck(String)} instead.
+     *
+     * @throws UnsupportedOperationException always thrown
+     */
+    @Override
+    default CompletableFuture<AckResponse> sendWithAck() {
+        throw new UnsupportedOperationException(
+                "Use sendWithAck(targetId) for targetable packets. Broadcast sendWithAck() is not supported."
+        );
+    }
+
+    /**
+     * Broadcasting is not supported for targetable packets, with or without acknowledgment.
+     * Use {@link #sendWithAck(String, long)} instead.
+     *
+     * @param timeoutMs ignored
+     * @throws UnsupportedOperationException always thrown
+     */
+    @Override
+    default CompletableFuture<AckResponse> sendWithAck(long timeoutMs) {
+        throw new UnsupportedOperationException(
+                "Use sendWithAck(targetId, timeoutMs) for targetable packets. Broadcast sendWithAck(timeoutMs) is not supported."
+        );
+    }
+
+    /**
      * Sends this packet to a specific target and waits for an acknowledgment response.
      * Default timeout is 5000ms (5 seconds).
      * 

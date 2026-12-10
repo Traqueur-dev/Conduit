@@ -9,7 +9,7 @@ abstraction over several transports (Redis Pub/Sub, RabbitMQ, in-memory), with b
 unicast, acknowledgments, signed envelopes, and custom serialization and compression.
 
 **Key Concepts:**
-- **Packets**: Records implementing `Packet` (or `TargetablePacket`, `AcknowledgeablePacket`, `TargetableAcknowledgeablePacket`). The interface decides how a packet may be sent, and `Conduit`'s send methods enforce the same rules as the interfaces' default methods (typed parameters, plus a runtime check in `send(Packet)`)
+- **Packets**: Records implementing `Packet` (or `TargetablePacket`, `AcknowledgeablePacket`, `TargetableAcknowledgeablePacket`). The interface decides how a packet may be sent, and `Conduit`'s send methods enforce the same rules as the interfaces' default methods (typed parameters, plus runtime checks in `send(Packet)`, `sendTo` and the broadcast `sendWithAck`). A targetable packet is never broadcast
 - **Wire name**: The name a type travels under: `@PacketMeta(wire = ...)`, `registerPacket(wire, class)`, or else the simple class name
 - **Conduit**: One instance per process (or per library): packet/handler registries, routing, ACKs, verification. Instances are kept in a static registry unless built `.unregistered()`
 - **Transport**: Moves opaque bytes on named channels; knows nothing about ACKs or signatures

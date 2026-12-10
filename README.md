@@ -403,9 +403,10 @@ The instance methods accept exactly what the packet's interface offers, like its
 | `Packet`                          | `send(packet)`                                               |
 | `TargetablePacket`                | `sendTo(packet, targetId)`                                   |
 | `AcknowledgeablePacket`           | `sendWithAck(packet, timeoutMs)`                             |
-| `TargetableAcknowledgeablePacket` | `sendWithAck(packet, targetId, timeoutMs)`, and the inherited `sendWithAck(packet, timeoutMs)` |
+| `TargetableAcknowledgeablePacket` | `sendWithAck(packet, targetId, timeoutMs)`                   |
 
-A wrong `sendTo` or `sendWithAck` does not compile; a wrong `send` throws an
+A targetable packet is never broadcast, with or without ACK. A wrong `sendTo` or a targeted
+`sendWithAck` on the wrong type does not compile; any other wrong call throws an
 `UnsupportedOperationException` naming the right method.
 
 ### Combined Unicast + Acknowledgment

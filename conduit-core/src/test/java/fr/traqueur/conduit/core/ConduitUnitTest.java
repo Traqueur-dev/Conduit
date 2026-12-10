@@ -216,8 +216,13 @@ class ConduitUnitTest {
                 .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeoutMs)");
         assertThatThrownBy(() -> conduit.sendTo(new Sync("x"), "b"))
                 .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeoutMs)");
+        // A targetable packet is never broadcast, not even with an ACK.
+        assertThatThrownBy(() -> conduit.sendWithAck(new Sync("x"), 1_000))
+                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeoutMs)");
         // The default methods say the same.
         assertThatThrownBy(() -> new Kick("x").send()).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> new Sync("x").sendWithAck()).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> new Sync("x").sendWithAck(1_000L)).isInstanceOf(UnsupportedOperationException.class);
         conduit.shutdown();
     }
 }

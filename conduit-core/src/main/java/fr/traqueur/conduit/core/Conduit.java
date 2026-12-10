@@ -304,8 +304,8 @@ public class Conduit {
      *   <li>{@link Packet}: {@code send};</li>
      *   <li>{@link TargetablePacket}: {@code sendTo};</li>
      *   <li>{@link AcknowledgeablePacket}: {@code sendWithAck(packet, timeout)};</li>
-     *   <li>{@link TargetableAcknowledgeablePacket}: {@code sendWithAck(packet, targetId, timeout)},
-     *       and {@code sendWithAck(packet, timeout)} which it inherits.</li>
+     *   <li>{@link TargetableAcknowledgeablePacket}: {@code sendWithAck(packet, targetId, timeout)}
+     *       only: a targetable packet is never broadcast.</li>
      * </ul>
      * <p>Any other call throws an {@link UnsupportedOperationException} naming the right method.</p>
      *
@@ -355,9 +355,14 @@ public class Conduit {
      * @param timeoutMs how long to wait for the acknowledgment
      * @return a future of the acknowledgment; fails as {@link #send(Packet)} does, or with a
      *         {@link TimeoutException} if no acknowledgment arrived in time
+     * @throws UnsupportedOperationException for a {@link TargetableAcknowledgeablePacket}, which is
+     *                                       never broadcast
      */
     public CompletableFuture<AckResponse> sendWithAck(AcknowledgeablePacket packet, long timeoutMs) {
         Objects.requireNonNull(packet, "packet");
+        if (packet instanceof TargetablePacket) {
+            throw unsupported(packet, "a broadcast sendWithAck()", "sendWithAck(packet, targetId, timeoutMs)");
+        }
         return publishWithAck(packet, null, timeoutMs);
     }
 
