@@ -1,7 +1,10 @@
 package fr.traqueur.conduit.core;
 
 import fr.traqueur.conduit.memory.InMemoryBus;
+import fr.traqueur.conduit.packet.AcknowledgeablePacket;
 import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
+import fr.traqueur.conduit.packet.TargetablePacket;
 import fr.traqueur.conduit.security.HmacSigner;
 import fr.traqueur.conduit.security.HmacVerifier;
 import org.junit.jupiter.api.AfterEach;
@@ -21,6 +24,8 @@ import static org.awaitility.Awaitility.await;
 class ConduitUnitTest {
 
     public record Ping(String value) implements Packet {}
+
+    public record AckPing(String value) implements AcknowledgeablePacket {}
 
     @PacketMeta(channel = "custom")
     public record Custom(String value) implements Packet {}
@@ -68,10 +73,10 @@ class ConduitUnitTest {
     void shutdownFailsPendingAcks() throws Exception {
         InMemoryBus bus = new InMemoryBus();
         Conduit conduit = Conduit.builder().transport(bus.transport()).name("x").build();
-        conduit.registerPacket(Ping.class);
+        conduit.registerPacket(AckPing.class);
         conduit.start();
 
-        var pending = conduit.sendWithAck(new Ping("nobody answers"), 60_000);
+        var pending = conduit.sendWithAck(new AckPing("nobody answers"), 60_000);
         conduit.shutdown();
 
         assertThat(pending).isCompletedExceptionally();
@@ -187,5 +192,32 @@ class ConduitUnitTest {
         sender.shutdown();
         await().atMost(5, TimeUnit.SECONDS).until(() -> Thread.getAllStackTraces().keySet().stream()
                 .noneMatch(t -> t.getName().equals("conduit-handler-b")));
+    }
+
+    public record Kick(String value) implements TargetablePacket {}
+
+    public record Sync(String value) implements TargetableAcknowledgeablePacket {}
+
+    @Test
+    @DisplayName("send() refuses what the packet's interface does not offer, like its default methods")
+    void sendFollowsThePacketInterfaces() throws Exception {
+        Conduit conduit = Conduit.builder().transport(new InMemoryBus().transport()).unregistered().build();
+        for (Class<? extends Packet> type : java.util.List.of(Ping.class, AckPing.class, Kick.class, Sync.class)) {
+            conduit.registerPacket(type);
+        }
+        conduit.start();
+
+        assertThat(conduit.send(new Ping("ok"))).isCompleted();
+        assertThatThrownBy(() -> conduit.send(new Kick("x")))
+                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendTo(packet, targetId)");
+        assertThatThrownBy(() -> conduit.send(new AckPing("x")))
+                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, timeoutMs)");
+        assertThatThrownBy(() -> conduit.send(new Sync("x")))
+                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeoutMs)");
+        assertThatThrownBy(() -> conduit.sendTo(new Sync("x"), "b"))
+                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeoutMs)");
+        // The default methods say the same.
+        assertThatThrownBy(() -> new Kick("x").send()).isInstanceOf(UnsupportedOperationException.class);
+        conduit.shutdown();
     }
 }

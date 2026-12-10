@@ -32,7 +32,7 @@ Import `conduit-bom` to manage all module and dependency versions centrally:
 **Gradle (Kotlin DSL):**
 ```kotlin
 dependencies {
-    implementation(platform("fr.traqueur.conduit:conduit-bom:2.0.0"))
+    implementation(platform("fr.traqueur.conduit:conduit-bom:3.0.0"))
     implementation("fr.traqueur.conduit:conduit-redis")      // Redis transport
     // OR
     implementation("fr.traqueur.conduit:conduit-rabbitmq")  // RabbitMQ transport
@@ -46,7 +46,7 @@ dependencies {
     <dependency>
       <groupId>fr.traqueur.conduit</groupId>
       <artifactId>conduit-bom</artifactId>
-      <version>2.0.0</version>
+      <version>3.0.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -66,9 +66,9 @@ dependencies {
 ```gradle
 dependencies {
     // Choose your transport (conduit-core is included transitively)
-    implementation 'fr.traqueur.conduit:conduit-redis:2.0.0'
+    implementation 'fr.traqueur.conduit:conduit-redis:3.0.0'
     // OR
-    implementation 'fr.traqueur.conduit:conduit-rabbitmq:2.0.0'
+    implementation 'fr.traqueur.conduit:conduit-rabbitmq:3.0.0'
 }
 ```
 
@@ -389,10 +389,24 @@ m.byWire(); // Map<String, Counts>, per registered wire name
 
 `Conduit.builder()...unregistered().build()` creates an instance that is never the default and
 never found by `getInstance(name)`. Use it when several libraries in one JVM each embed Conduit,
-and send with `conduit.send(packet)`. It is the safe choice for a Minecraft plugin: the default
+and send through the instance (`conduit.send`, `sendTo`, `sendWithAck`). It is the safe choice for a Minecraft plugin: the default
 instance is global to the classloader, so with Conduit shared between plugins, `packet.send()`
 would go through whichever plugin built its instance first, and when that instance shuts down no
 other takes its place.
+
+### Which Method for Which Packet
+
+The instance methods accept exactly what the packet's interface offers, like its default methods:
+
+| Packet interface                  | Method                                                       |
+|-----------------------------------|--------------------------------------------------------------|
+| `Packet`                          | `send(packet)`                                               |
+| `TargetablePacket`                | `sendTo(packet, targetId)`                                   |
+| `AcknowledgeablePacket`           | `sendWithAck(packet, timeoutMs)`                             |
+| `TargetableAcknowledgeablePacket` | `sendWithAck(packet, targetId, timeoutMs)`, and the inherited `sendWithAck(packet, timeoutMs)` |
+
+A wrong `sendTo` or `sendWithAck` does not compile; a wrong `send` throws an
+`UnsupportedOperationException` naming the right method.
 
 ### Combined Unicast + Acknowledgment
 

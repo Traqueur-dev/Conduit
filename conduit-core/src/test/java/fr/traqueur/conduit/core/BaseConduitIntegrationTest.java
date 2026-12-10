@@ -67,7 +67,7 @@ public abstract class BaseConduitIntegrationTest {
     public record LatePacket(String value) implements AcknowledgeablePacket {}
 
     @PacketMeta(channel = "shared", wire = "test.shared.a.v1")
-    public record SharedA(String value) implements AcknowledgeablePacket {}
+    public record SharedA(String value) implements TargetableAcknowledgeablePacket {}
 
     @PacketMeta(channel = "shared", wire = "test.shared.b.v1")
     public record SharedB(String value) implements Packet {}
@@ -604,10 +604,10 @@ public abstract class BaseConduitIntegrationTest {
     @DisplayName("A handler that throws on the executor is counted and NACKed")
     void handlerThrowingOnExecutorIsNacked() throws Exception {
         Conduit receiver = started(builder("throwing").handlerExecutor(singleThread("handler-thread")));
-        receiver.registerHandler(ConfigReloadPacket.class, (packet, ack) -> { throw new IllegalStateException("boom"); });
+        receiver.registerHandler(DataSyncPacket.class, (packet, ack) -> { throw new IllegalStateException("boom"); });
 
         // Unicast, so that only the throwing instance answers.
-        AckResponse ack = conduit1.sendWithAck(new ConfigReloadPacket("x"), "throwing", 10_000).get(15, TimeUnit.SECONDS);
+        AckResponse ack = conduit1.sendWithAck(new DataSyncPacket("x"), "throwing", 10_000).get(15, TimeUnit.SECONDS);
 
         assertThat(ack.success()).isFalse();
         assertThat(ack.message()).isEqualTo("boom");
@@ -701,7 +701,7 @@ public abstract class BaseConduitIntegrationTest {
         AtomicInteger calls = new AtomicInteger();
         ackSecure(b, calls);
 
-        conduit1.send(new SecurePacket("plain")).get(10, TimeUnit.SECONDS);
+        conduit1.sendWithAck(new SecurePacket("plain"), 10_000); // refused or captured: the ACK is not awaited
 
         await().atMost(10, TimeUnit.SECONDS).until(() -> b.metrics().refused() == 1);
         assertThat(calls.get()).isZero();
@@ -718,7 +718,7 @@ public abstract class BaseConduitIntegrationTest {
         AtomicInteger calls = new AtomicInteger();
         ackSecure(b, calls);
 
-        late.send(new SecurePacket("old")).get(10, TimeUnit.SECONDS);
+        late.sendWithAck(new SecurePacket("old"), 10_000); // refused or captured: the ACK is not awaited
 
         await().atMost(10, TimeUnit.SECONDS).until(() -> b.metrics().refused() == 1);
         assertThat(calls.get()).isZero();
@@ -738,7 +738,7 @@ public abstract class BaseConduitIntegrationTest {
         List<byte[]> captured = new CopyOnWriteArrayList<>();
         attacker.subscribe("secure", (ch, data) -> captured.add(data)).get(10, TimeUnit.SECONDS);
 
-        a.send(new SecurePacket("once")).get(10, TimeUnit.SECONDS);
+        a.sendWithAck(new SecurePacket("once"), 10_000); // refused or captured: the ACK is not awaited
         await().atMost(10, TimeUnit.SECONDS).until(() -> calls.get() == 1 && captured.size() == 1);
 
         // Same bytes, same channel: a replay.
@@ -769,7 +769,7 @@ public abstract class BaseConduitIntegrationTest {
         AtomicInteger calls = new AtomicInteger();
         ackSecure(b, calls);
 
-        a.send(new SecurePacket("not allowed")).get(10, TimeUnit.SECONDS);
+        a.sendWithAck(new SecurePacket("not allowed"), 10_000); // refused or captured: the ACK is not awaited
 
         await().atMost(10, TimeUnit.SECONDS).until(() -> b.metrics().refused() == 1);
         assertThat(calls.get()).isZero();
@@ -816,7 +816,7 @@ public abstract class BaseConduitIntegrationTest {
         Transport spy = rawTransport("prod:");
         List<byte[]> captured = new CopyOnWriteArrayList<>();
         spy.subscribe("secure", (ch, data) -> captured.add(data)).get(10, TimeUnit.SECONDS);
-        a.send(new SecurePacket("prod only")).get(10, TimeUnit.SECONDS);
+        a.sendWithAck(new SecurePacket("prod only"), 10_000); // refused or captured: the ACK is not awaited
         await().atMost(10, TimeUnit.SECONDS).until(() -> captured.size() == 1);
 
         rawTransport("staging:").broadcast("secure", captured.get(0)).get(10, TimeUnit.SECONDS);

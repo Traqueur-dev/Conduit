@@ -1,11 +1,26 @@
 # Changelog
 
-## Unreleased
+## 3.0.0 — unreleased
 
-Fixes from a full review. The wire format does not change: instances on this version and on
-2.0.0 can share a bus. Some behaviours change, listed first.
+A major version: behaviours change, the send methods only accept the packets whose interface
+offers them, and the APIs that were wrong are removed rather than deprecated. The wire format
+does not change: instances on 3.0.0 and on 2.0.0 can share a bus during the upgrade.
 
-### Changed behaviour
+### Breaking changes
+
+- **The send methods follow the packet interfaces.** `Conduit.sendTo` takes a `TargetablePacket`,
+  `sendWithAck(packet, timeout)` an `AcknowledgeablePacket`, `sendWithAck(packet, targetId,
+  timeout)` a `TargetableAcknowledgeablePacket`: a wrong call no longer compiles. `send(Packet)`
+  throws an `UnsupportedOperationException` naming the right method for a targetable or
+  acknowledgeable packet, and `sendTo` for a targetable acknowledgeable one, exactly as the
+  default methods of the interfaces already did.
+- `AckResponse.success(packetId...)`, `failure(packetId...)` and `error(...)` are removed: use
+  `AckResponse.ok()`, `ok(message)`, `fail(message)` (the id was ignored anyway: Conduit sets the
+  id of the request answered).
+- `RabbitMQConfig.of(host, port)` is removed: its `guest/guest` credentials are only accepted
+  from localhost by RabbitMQ. Use `localhost()` or `of(host, port, username, password)`.
+- `HandlerRegistry.hasHandler` and `PacketRegistry.isChannelUsed` are removed (unused, and
+  unreachable from a `Conduit`).
 
 - **Handlers no longer run on the transport thread by default.** The default `handlerExecutor`
   is a single daemon thread owned by the instance (`conduit-handler-<name>`), stopped by
@@ -45,20 +60,13 @@ Fixes from a full review. The wire format does not change: instances on this ver
 
 ### Added
 
-- `AckResponse.ok()`, `ok(String)`, `fail(String)`. `success(packetId...)` and
-  `failure(packetId...)` are deprecated: the id was ignored (Conduit sets the id of the request
-  answered). `AckResponse.error` is deprecated for removal.
+- `AckResponse.ok()`, `ok(String)`, `fail(String)`.
 - The `Transport` Javadoc states the threading and close contract.
-- A warning when a `RabbitMQConfig` uses `guest` on a host other than localhost;
-  `RabbitMQConfig.of(host, port)` is deprecated for that reason.
-
-### Removed
-
-- `HandlerRegistry.hasHandler` and `PacketRegistry.isChannelUsed` (unused, and unreachable from a
-  `Conduit`), `commons-compress` (never used).
+- A warning when a `RabbitMQConfig` uses `guest` on a host other than localhost.
 
 ### Build
 
+- `commons-compress` removed (never used).
 - Testcontainers aligned on 2.0.2 (`testcontainers-junit-jupiter`, `testcontainers-rabbitmq`).
 - `examples/` is compiled by `check`.
 

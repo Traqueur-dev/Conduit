@@ -115,6 +115,10 @@ class RedisTransportTest {
         Conduit lobby = conduit(transport, "lobby-1", "allowed:packets");
         lobby.registerPacket(AllowedPacket.class);
         lobby.start();
+        Conduit peer = conduit(RedisTransport.builder().uri(uri()).build(), "peer", "allowed:packets");
+        peer.registerPacket(AllowedPacket.class);
+        peer.start();
+        peer.registerHandler(AllowedPacket.class, (p, ack) -> { ack.accept(AckResponse.ok("ok")); return null; });
 
         CompletableFuture<Void> subscription = lobby.registerPacket(ForbiddenPacket.class);
         assertThatThrownBy(() -> subscription.get(10, TimeUnit.SECONDS))
@@ -129,7 +133,7 @@ class RedisTransportTest {
         assertThat(lobby.metrics().sendFailures()).isEqualTo(1);
 
         // What the ACL allows still works, ACK included (reply channel allowed:packets:ack:<id>).
-        lobby.send(new AllowedPacket("ok")).get(10, TimeUnit.SECONDS);
+        assertThat(lobby.sendWithAck(new AllowedPacket("ok"), 10_000).get(15, TimeUnit.SECONDS).message()).isEqualTo("ok");
     }
 
     @Test

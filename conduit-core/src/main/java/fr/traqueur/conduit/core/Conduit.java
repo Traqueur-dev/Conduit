@@ -3,7 +3,10 @@ package fr.traqueur.conduit.core;
 import fr.traqueur.conduit.compression.Compressor;
 import fr.traqueur.conduit.compression.NoOpCompressor;
 import fr.traqueur.conduit.handler.PacketHandler;
+import fr.traqueur.conduit.packet.AcknowledgeablePacket;
 import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
+import fr.traqueur.conduit.packet.TargetablePacket;
 import fr.traqueur.conduit.registry.HandlerRegistry;
 import fr.traqueur.conduit.registry.PacketRegistry;
 import fr.traqueur.conduit.registry.PacketRegistry.Registration;
@@ -295,12 +298,33 @@ public class Conduit {
     /**
      * Broadcasts a packet to every instance listening on its channel.
      *
+     * <p>Each method accepts exactly the packets whose interface offers it, as the default
+     * methods of the packet interfaces do:</p>
+     * <ul>
+     *   <li>{@link Packet}: {@code send};</li>
+     *   <li>{@link TargetablePacket}: {@code sendTo};</li>
+     *   <li>{@link AcknowledgeablePacket}: {@code sendWithAck(packet, timeout)};</li>
+     *   <li>{@link TargetableAcknowledgeablePacket}: {@code sendWithAck(packet, targetId, timeout)},
+     *       and {@code sendWithAck(packet, timeout)} which it inherits.</li>
+     * </ul>
+     * <p>Any other call throws an {@link UnsupportedOperationException} naming the right method.</p>
+     *
      * @param packet the packet
      * @return a future that completes once the transport published it, and fails if the type is
      *         not registered, serialization failed, this instance is shut down, the transport is
      *         disconnected, or the backend refused the publication
      */
     public CompletableFuture<Void> send(Packet packet) {
+        Objects.requireNonNull(packet, "packet");
+        if (packet instanceof TargetablePacket && packet instanceof AcknowledgeablePacket) {
+            throw unsupported(packet, "send()", "sendWithAck(packet, targetId, timeoutMs)");
+        }
+        if (packet instanceof TargetablePacket) {
+            throw unsupported(packet, "send()", "sendTo(packet, targetId)");
+        }
+        if (packet instanceof AcknowledgeablePacket) {
+            throw unsupported(packet, "send()", "sendWithAck(packet, timeoutMs)");
+        }
         return publish(packet, null, null);
     }
 
@@ -312,9 +336,15 @@ public class Conduit {
      * @return a future, as for {@link #send(Packet)}; it also fails with a
      *         {@link fr.traqueur.conduit.transport.NoRouteException} when no instance with that
      *         id listens on the packet's channel
+     * @throws UnsupportedOperationException unless the packet is a {@link TargetablePacket}
+     *                                       without acknowledgment
      */
-    public CompletableFuture<Void> sendTo(Packet packet, String targetId) {
+    public CompletableFuture<Void> sendTo(TargetablePacket packet, String targetId) {
+        Objects.requireNonNull(packet, "packet");
         Objects.requireNonNull(targetId, "targetId");
+        if (packet instanceof AcknowledgeablePacket) {
+            throw unsupported(packet, "sendTo()", "sendWithAck(packet, targetId, timeoutMs)");
+        }
         return publish(packet, targetId, null);
     }
 
@@ -326,7 +356,8 @@ public class Conduit {
      * @return a future of the acknowledgment; fails as {@link #send(Packet)} does, or with a
      *         {@link TimeoutException} if no acknowledgment arrived in time
      */
-    public CompletableFuture<AckResponse> sendWithAck(Packet packet, long timeoutMs) {
+    public CompletableFuture<AckResponse> sendWithAck(AcknowledgeablePacket packet, long timeoutMs) {
+        Objects.requireNonNull(packet, "packet");
         return publishWithAck(packet, null, timeoutMs);
     }
 
@@ -336,11 +367,17 @@ public class Conduit {
      * @param packet    the packet
      * @param targetId  the target instance id
      * @param timeoutMs how long to wait for the acknowledgment
-     * @return a future, as for {@link #sendWithAck(Packet, long)}
+     * @return a future, as for {@link #sendWithAck(AcknowledgeablePacket, long)}
      */
-    public CompletableFuture<AckResponse> sendWithAck(Packet packet, String targetId, long timeoutMs) {
+    public CompletableFuture<AckResponse> sendWithAck(TargetableAcknowledgeablePacket packet, String targetId, long timeoutMs) {
+        Objects.requireNonNull(packet, "packet");
         Objects.requireNonNull(targetId, "targetId");
         return publishWithAck(packet, targetId, timeoutMs);
+    }
+
+    private static UnsupportedOperationException unsupported(Packet packet, String method, String instead) {
+        return new UnsupportedOperationException(packet.getClass().getSimpleName() + " does not support " + method
+                + ": use " + instead);
     }
 
     private CompletableFuture<Void> publish(Packet packet, String targetId, String packetId) {
