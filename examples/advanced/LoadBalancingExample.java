@@ -46,11 +46,11 @@ public class LoadBalancingExample {
 
                     String result = "Task " + packet.taskId() + " completed by " + workerId;
                     if (ackCallback != null) {
-                        ackCallback.accept(AckResponse.success(String.valueOf(packet.taskId()), result));
+                        ackCallback.accept(AckResponse.ok(result));
                     }
                 } catch (Exception e) {
                     if (ackCallback != null) {
-                        ackCallback.accept(AckResponse.failure(String.valueOf(packet.taskId()), e.getMessage()));
+                        ackCallback.accept(AckResponse.fail(e.getMessage()));
                     }
                 }
                 return null;

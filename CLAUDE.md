@@ -13,7 +13,7 @@ unicast, acknowledgments, signed envelopes, and custom serialization and compres
 - **Wire name**: The name a type travels under: `@PacketMeta(wire = ...)`, `registerPacket(wire, class)`, or else the simple class name
 - **Conduit**: One instance per process (or per library): packet/handler registries, routing, ACKs, verification. Instances are kept in a static registry unless built `.unregistered()`
 - **Transport**: Moves opaque bytes on named channels; knows nothing about ACKs or signatures
-- **Handlers**: A single `PacketHandler<T>` type. It returns `CompletableFuture<Void>`, or `null` for synchronous completion, and runs on the builder's `handlerExecutor` (default: the transport thread)
+- **Handlers**: A single `PacketHandler<T>` type. It returns `CompletableFuture<Void>`, or `null` for synchronous completion, and runs on the builder's `handlerExecutor` (default: a single daemon thread owned by the instance, stopped by `shutdown()`). The ACK callback is never null
 - **Channels**: The default channel, plus any `@PacketMeta(channel = ...)`, reference-counted per registered type
 
 ## Project Structure
@@ -43,10 +43,10 @@ Gradle multi-module project:
 
 1. `Conduit.builder().transport(t)...build()` (options: `name`, `instanceId`, `defaultChannel`, `unregistered`, `requireWireNames`, `handlerExecutor`, `signer`, `verifier`, `maxClockSkew`, `clock`)
 2. `registerPacket()` / `registerHandler()`, before or after start
-3. `start()`: connects, subscribes the default channel, the reply channel `<defaultChannel>:ack` (unicast) and every registered custom channel, and returns once all subscriptions are active
-4. `send()` / `sendTo()` return `CompletableFuture<Void>` (published or failed); `sendWithAck()` returns `CompletableFuture<AckResponse>`
+3. `start()`: connects, subscribes the default channel, the reply channel `<defaultChannel>:ack` (unicast) and every registered custom channel, and returns once all subscriptions are active. If one fails, it closes the transport and leaves the instance stopped, so `start()` can be retried
+4. `send()` / `sendTo()` return `CompletableFuture<Void>` (published or failed; `sendTo` fails with `NoRouteException` when nobody listens under the target id); `sendWithAck()` returns `CompletableFuture<AckResponse>`. Registering a type again retries a failed channel subscription
 5. `unregisterPacket()` / `unregisterHandler()` at any time
-6. `shutdown()`: leaves the registry, fails pending ACKs, closes the transport
+6. `shutdown()`: leaves the registry, fails pending ACKs, closes the transport, stops the owned handler thread. From then on sends fail and received packets are dropped
 
 ### Packet Lifecycle
 
@@ -59,17 +59,19 @@ Gradle multi-module project:
 4. If a verifier is set: signature present, verifier verdict, clock skew, replay guard (`keyId/packetId` kept for `maxClockSkew`)
 5. ACK response → completes the pending future (unicast requests: only from the target)
 6. Unknown wire name → `unknownType` counter, debug log once, NACK if an ACK was requested
-7. Deserialize, then dispatch on `handlerExecutor`. A rejection, a thrown exception or a failed future → `handlerFailures` + NACK
+7. Deserialize, then dispatch on `handlerExecutor`. A thrown exception or a failed future → `handlerFailures` + NACK
 
-Refusals are counted (`refused`), never answered, and logged at most once per sender per minute.
+What cannot be handled (unknown type, undecodable payload, no handler, executor refusal) is NACKed only on a unicast (`answerUnhandled`): on a broadcast, the first ACK wins, so only an instance whose handler ran may answer.
+
+Refusals are counted (`refused`), never answered, and logged at most once per sender per minute; undecodable payloads share that log limit.
 
 ### Transport Implementations
 
-Every transport applies an optional `channelPrefix()` at the start of every physical name (channels, exchanges, queues). That prefix is signed as the envelope's namespace. Features must stay symmetric across transports: what one offers (prefix, provided client/connection, failing futures), the others offer too, and the shared suite proves it.
+Every transport applies an optional `channelPrefix()` at the start of every physical name (channels, exchanges, queues). That prefix is signed as the envelope's namespace. Features must stay symmetric across transports: what one offers (prefix, provided client/connection, failing futures, `NoRouteException` on a unicast without recipient, nothing published after `close()`), the others offer too, and the shared suite proves it. `broadcast`/`sendTo` never block the caller on network I/O (they may be called from a game's main thread). The threading contract is in the `Transport` Javadoc.
 
-- **Redis**: Broadcast `<prefix><channel>`, unicast `<prefix><channel>:<instanceId>`, with one `Dispatcher` listener routing by channel. Built from `RedisConfig`, a `RedisURI` or a provided `RedisClient`. A provided client and its resources are never closed.
-- **RabbitMQ**: Fanout `<prefix>conduit.broadcast.<channel>` (exclusive queue `<prefix>conduit.sub.<channel>.<uuid>` per subscriber), direct `<prefix>conduit.direct.<channel>` (routing key = instanceId, queue `<prefix>conduit.unicast.<channel>.<instanceId>`). Built from `RabbitMQConfig`, a `ConnectionFactory` or a provided `Connection`; a provided connection is never closed. A single publish channel in confirm mode: futures complete on the broker's ack and fail on a nack or a channel shutdown, and the channel is reopened if the broker closed it. One channel per subscription; exchange declarations on a short-lived channel (cached in `declaredExchanges`), so a permission refusal only closes the channel it happened on.
-- **In-memory**: `InMemoryBus` with Redis semantics. Synchronous by default, `InMemoryBus.async()` for ordered background delivery. `disconnect`/`reconnect`/`dropNext`/`dropAcks` simulate failures.
+- **Redis**: Broadcast `<prefix><channel>`, unicast `<prefix><channel>:<instanceId>`, with one `Dispatcher` listener routing by channel. Built from `RedisConfig`, a `RedisURI` or a provided `RedisClient`. A provided client and its resources are never closed. A failed `connect()` closes what it opened. `sendTo` fails when `PUBLISH` reports 0 receivers.
+- **RabbitMQ**: Fanout `<prefix>conduit.broadcast.<channel>` (exclusive queue `<prefix>conduit.sub.<channel>.<uuid>` per subscriber), direct `<prefix>conduit.direct.<channel>` (routing key = instanceId, queue `<prefix>conduit.unicast.<channel>.<instanceId>`). Built from `RabbitMQConfig`, a `ConnectionFactory` or a provided `Connection`; a provided connection is never closed. A single publish channel in confirm mode, used only by the `conduit-rabbitmq-publisher` thread: futures complete on the broker's ack and fail on a nack or a channel shutdown, and the channel is reopened if the broker closed it. Unicasts are published `mandatory` with the sequence number as message id, so a returned message fails its future with `NoRouteException`. `close()` sets `closed`, drains the publisher, and closes an owned connection even while it recovers (`abort()`). One channel per subscription; exchange declarations on a short-lived channel (cached in `declaredExchanges`), so a permission refusal only closes the channel it happened on.
+- **In-memory**: `InMemoryBus` with Redis semantics. Synchronous by default (pair it with `handlerExecutor(Runnable::run)` for fully synchronous tests), `InMemoryBus.async()` for ordered background delivery. `disconnect`/`reconnect`/`dropNext`/`dropAcks` simulate failures.
 
 ACKs never go through transport-specific code: a responder does `transport.sendTo(replyChannel, requesterId, ackEnvelope)`.
 
@@ -85,7 +87,9 @@ ACKs never go through transport-specific code: a responder does `transport.sendT
 
 - `BaseConduitIntegrationTest` (in conduit-core tests, exported through the `testArtifacts` configuration) is the shared suite. Subclasses implement `newTransport(String channelPrefix)` and optionally `settle()`.
 - It runs on `InMemoryConduitIntegrationTest` (sync), `AsyncInMemoryConduitIntegrationTest`, `ConduitRedisIntegrationTest` and `ConduitRabbitMQIntegrationTest`.
-- Transport-specific, mirrored: `RedisTransportTest` (provided client, ACL `NOPERM`, prefixed names) and `RabbitMQTransportTest` (provided connection, `ACCESS_REFUSED`, prefix as permission boundary, prefixed names). Also `RedisConfigTest` and `DualClassLoaderRedisTest`.
+- Transport-specific, mirrored: `RedisTransportTest` (provided client, ACL `NOPERM`, prefixed names) and `RabbitMQTransportTest` (provided connection, `ACCESS_REFUSED`, prefix as permission boundary, prefixed names, nothing published after close). Also `RedisConfigTest`, `DualClassLoaderRedisTest`, `RedisTransportConnectTest` (no container: failed connects leak no thread) and `RabbitMQOutageTest` (pauses its own container: close during an outage stops recovery).
+- `ConduitUnitTest` uses `ForwardingTransport` (test helper) to simulate failed subscriptions and deliveries in flight during shutdown.
+- `examples/` is a Gradle source set compiled by `check`.
 - Test dependencies: JUnit Jupiter 6, AssertJ, Awaitility, Testcontainers.
 
 ## Maven Publishing

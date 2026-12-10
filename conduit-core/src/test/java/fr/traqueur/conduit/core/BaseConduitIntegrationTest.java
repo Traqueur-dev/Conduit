@@ -8,6 +8,7 @@ import fr.traqueur.conduit.packet.TargetablePacket;
 import fr.traqueur.conduit.security.EnvelopeVerifier.Verdict;
 import fr.traqueur.conduit.security.HmacSigner;
 import fr.traqueur.conduit.security.HmacVerifier;
+import fr.traqueur.conduit.transport.NoRouteException;
 import fr.traqueur.conduit.transport.Transport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -231,7 +232,7 @@ public abstract class BaseConduitIntegrationTest {
     @DisplayName("Should send packet with ACK and receive acknowledgment")
     void shouldSendPacketWithAck() throws Exception {
         conduit2.registerHandler(ConfigReloadPacket.class, (packet, ack) -> {
-            ack.accept(AckResponse.success("config-123", "Config reloaded successfully"));
+            ack.accept(AckResponse.ok("Config reloaded successfully"));
             return null;
         });
 
@@ -246,7 +247,7 @@ public abstract class BaseConduitIntegrationTest {
     @DisplayName("Should send unicast packet with ACK to specific target")
     void shouldSendUnicastPacketWithAck() throws Exception {
         conduit2.registerHandler(DataSyncPacket.class, (packet, ack) -> {
-            ack.accept(AckResponse.success("sync-456", "Data synced: " + packet.data()));
+            ack.accept(AckResponse.ok("Data synced: " + packet.data()));
             return null;
         });
 
@@ -258,9 +259,9 @@ public abstract class BaseConduitIntegrationTest {
     }
 
     @Test
-    @DisplayName("Should receive error ACK when no handler is registered")
+    @DisplayName("A unicast with ACK to an instance without handler is NACKed")
     void shouldReceiveErrorAckWhenNoHandler() throws Exception {
-        AckResponse ack = conduit1.sendWithAck(new ConfigReloadPacket("test"), 10000L).get(15, TimeUnit.SECONDS);
+        AckResponse ack = conduit1.sendWithAck(new DataSyncPacket("test"), "instance-2", 10000L).get(15, TimeUnit.SECONDS);
 
         assertThat(ack.success()).isFalse();
         assertThat(ack.message()).contains("No handler registered");
@@ -307,7 +308,7 @@ public abstract class BaseConduitIntegrationTest {
         conduit2.registerHandler(ConfigReloadPacket.class, (packet, ack) ->
                 CompletableFuture.runAsync(() -> {
                     handlerThread.set(Thread.currentThread().getName());
-                    ack.accept(AckResponse.success("async-test", "Handled async"));
+                    ack.accept(AckResponse.ok("Handled async"));
                 }, executor));
 
         AckResponse ack = conduit1.sendWithAck(new ConfigReloadPacket("async-config"), 15000L).get(15, TimeUnit.SECONDS);
@@ -315,6 +316,78 @@ public abstract class BaseConduitIntegrationTest {
         assertThat(handlerThread.get()).isEqualTo("async-handler");
         assertThat(ack.success()).isTrue();
         assertThat(ack.message()).isEqualTo("Handled async");
+    }
+
+    // ===== 2.1 review fixes =====
+
+    @Test
+    @DisplayName("A broadcast ACK comes from the instance that handles it, not from one that cannot")
+    void broadcastAckIsAnsweredByTheInstanceThatHandlesIt() throws Exception {
+        started(builder("no-handler"));                     // knows the type, has no handler
+        Conduit unaware = builder("unaware").build();       // does not know the type at all
+        extra.add(unaware);
+        unaware.registerPacket(ChatMessagePacket.class);
+        unaware.start();
+        // The real handler answers late: the others must not answer first.
+        conduit2.registerHandler(ConfigReloadPacket.class, (packet, ack) -> CompletableFuture.runAsync(
+                () -> ack.accept(AckResponse.ok("reloaded")),
+                CompletableFuture.delayedExecutor(300, TimeUnit.MILLISECONDS)));
+
+        AckResponse ack = conduit1.sendWithAck(new ConfigReloadPacket("all"), 10_000).get(15, TimeUnit.SECONDS);
+
+        assertThat(ack.success()).isTrue();
+        assertThat(ack.message()).isEqualTo("reloaded");
+    }
+
+    @Test
+    @DisplayName("With the default executor, a handler may block on an ACK without stalling reception")
+    void handlerMayWaitForAnAck() throws Exception {
+        conduit1.registerHandler(ConfigReloadPacket.class, (packet, ack) -> { ack.accept(AckResponse.ok("nested")); return null; });
+        AtomicReference<AckResponse> nested = new AtomicReference<>();
+        conduit2.registerHandler(ChatMessagePacket.class, (packet, ack) -> {
+            try {
+                nested.set(conduit2.sendWithAck(new ConfigReloadPacket("from a handler"), 5_000).get(10, TimeUnit.SECONDS));
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+            return null;
+        });
+
+        conduit1.send(new ChatMessagePacket(UUID.randomUUID(), "go")).get(10, TimeUnit.SECONDS);
+
+        await().atMost(15, TimeUnit.SECONDS).until(() -> nested.get() != null);
+        assertThat(nested.get().success()).isTrue();
+        assertThat(nested.get().message()).isEqualTo("nested");
+    }
+
+    @Test
+    @DisplayName("A unicast to an instance nobody runs fails with NoRouteException, at once")
+    void unicastWithoutRecipientFails() {
+        assertThatThrownBy(() -> conduit1.sendTo(new PlayerKickPacket(UUID.randomUUID(), "x"), "nobody").get(10, TimeUnit.SECONDS))
+                .isInstanceOf(ExecutionException.class)
+                .hasCauseInstanceOf(NoRouteException.class);
+        // Not a timeout: the ACK request fails as soon as the broker says nobody is there.
+        assertThatThrownBy(() -> conduit1.sendWithAck(new DataSyncPacket("x"), "nobody", 60_000).get(10, TimeUnit.SECONDS))
+                .isInstanceOf(ExecutionException.class)
+                .hasCauseInstanceOf(NoRouteException.class);
+        assertThat(conduit1.metrics().sendFailures()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("An undecodable payload is refused and counted; the packets after it still arrive")
+    void undecodablePayloadIsRefused() throws Exception {
+        AtomicInteger got = new AtomicInteger();
+        conduit2.registerHandler(ChatMessagePacket.class, (packet, ack) -> { got.incrementAndGet(); return null; });
+        byte[] garbage = PacketEnvelope.packet(UUID.randomUUID().toString(), System.currentTimeMillis(), "old-version",
+                "", "conduit-test", "instance-2", "ChatMessagePacket", null, null,
+                "not json {".getBytes(StandardCharsets.UTF_8)).encode(null);
+
+        rawTransport().sendTo("conduit-test", "instance-2", garbage).get(10, TimeUnit.SECONDS);
+        await().atMost(10, TimeUnit.SECONDS).until(() -> conduit2.metrics().refused() == 1);
+
+        conduit1.send(new ChatMessagePacket(UUID.randomUUID(), "fine")).get(10, TimeUnit.SECONDS);
+        await().atMost(10, TimeUnit.SECONDS).until(() -> got.get() == 1);
+        assertThat(conduit2.metrics().received()).isEqualTo(1);
     }
 
     // ===== 1. Wire names =====
@@ -378,7 +451,7 @@ public abstract class BaseConduitIntegrationTest {
         conduit2.registerPacket(LatePacket.class).get(10, TimeUnit.SECONDS);
         conduit2.registerHandler(LatePacket.class, (packet, ack) -> {
             received.set(packet);
-            ack.accept(AckResponse.success("late"));
+            ack.accept(AckResponse.ok());
             return null;
         });
         conduit1.registerPacket(LatePacket.class).get(10, TimeUnit.SECONDS);
@@ -397,15 +470,15 @@ public abstract class BaseConduitIntegrationTest {
             c.registerPacket(SharedB.class).get(10, TimeUnit.SECONDS);
         }
         AtomicInteger gotB = new AtomicInteger();
-        conduit2.registerHandler(SharedA.class, (packet, ack) -> { ack.accept(AckResponse.success("a")); return null; });
+        conduit2.registerHandler(SharedA.class, (packet, ack) -> { ack.accept(AckResponse.ok()); return null; });
         conduit2.registerHandler(SharedB.class, (packet, ack) -> { gotB.incrementAndGet(); return null; });
 
-        // Remove A: B, on the same channel, still arrives; A is now an unknown type, NACKed.
+        // Remove A: B, on the same channel, still arrives; A is now an unknown type, NACKed when sent to it.
         conduit2.unregisterPacket(SharedA.class).get(10, TimeUnit.SECONDS);
         conduit1.send(new SharedB("still here"));
         await().atMost(10, TimeUnit.SECONDS).until(() -> gotB.get() == 1);
 
-        AckResponse nack = conduit1.sendWithAck(new SharedA("gone"), 10_000).get(15, TimeUnit.SECONDS);
+        AckResponse nack = conduit1.sendWithAck(new SharedA("gone"), "instance-2", 10_000).get(15, TimeUnit.SECONDS);
         assertThat(nack.success()).isFalse();
         assertThat(nack.message()).contains("Unknown packet type").contains("test.shared.a.v1");
         assertThat(conduit2.metrics().unknownType()).isEqualTo(1);
@@ -430,7 +503,7 @@ public abstract class BaseConduitIntegrationTest {
     void defaultChannelIsNeverUnsubscribed() throws Exception {
         AtomicInteger got = new AtomicInteger();
         conduit2.unregisterPacket(ChatMessagePacket.class).get(10, TimeUnit.SECONDS);
-        conduit2.registerHandler(ConfigReloadPacket.class, (packet, ack) -> { got.incrementAndGet(); ack.accept(AckResponse.success("x")); return null; });
+        conduit2.registerHandler(ConfigReloadPacket.class, (packet, ack) -> { got.incrementAndGet(); ack.accept(AckResponse.ok()); return null; });
 
         assertThat(conduit1.sendWithAck(new ConfigReloadPacket("x"), 10_000).get(15, TimeUnit.SECONDS).success()).isTrue();
         assertThat(got.get()).isEqualTo(1);
@@ -582,7 +655,7 @@ public abstract class BaseConduitIntegrationTest {
     private static void ackSecure(Conduit c, AtomicInteger calls) {
         c.registerHandler(SecurePacket.class, (packet, ack) -> {
             calls.incrementAndGet();
-            ack.accept(AckResponse.success("s", "ok " + packet.value()));
+            ack.accept(AckResponse.ok("ok " + packet.value()));
             return null;
         });
     }
@@ -714,12 +787,12 @@ public abstract class BaseConduitIntegrationTest {
                 .verifier(KEYS));
         badResponder.registerPacket(SecurePacket.class).get(10, TimeUnit.SECONDS);
         // The forged responder accepts a's request (a's signature is good) and answers with a bad signature.
-        badResponder.registerHandler(SecurePacket.class, (packet, ack) -> { ack.accept(AckResponse.success("x", "forged")); return null; });
+        badResponder.registerHandler(SecurePacket.class, (packet, ack) -> { ack.accept(AckResponse.ok("forged")); return null; });
         AtomicInteger calls = new AtomicInteger();
         b.registerHandler(SecurePacket.class, (packet, ack) -> {
             calls.incrementAndGet();
             CompletableFuture.delayedExecutor(300, TimeUnit.MILLISECONDS)
-                    .execute(() -> ack.accept(AckResponse.success("s", "genuine")));
+                    .execute(() -> ack.accept(AckResponse.ok("genuine")));
             return null;
         });
 
@@ -767,7 +840,7 @@ public abstract class BaseConduitIntegrationTest {
         conduit2.registerHandler(ConfigReloadPacket.class, (packet, ack) -> { unprefixedGot.incrementAndGet(); return null; });
         prod2.registerHandler(ConfigReloadPacket.class, (packet, ack) -> {
             prodGot.incrementAndGet();
-            ack.accept(AckResponse.success("p", "prod answers"));
+            ack.accept(AckResponse.ok("prod answers"));
             return null;
         });
 

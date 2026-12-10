@@ -10,13 +10,20 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 class ConduitUnitTest {
 
     public record Ping(String value) implements Packet {}
+
+    @PacketMeta(channel = "custom")
+    public record Custom(String value) implements Packet {}
 
     @AfterEach
     void reset() {
@@ -87,5 +94,98 @@ class ConduitUnitTest {
         record Squatter() implements Packet {}
         Conduit conduit = Conduit.builder().transport(new InMemoryBus().transport()).unregistered().build();
         assertThatThrownBy(() -> conduit.registerPacket(Squatter.class)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("A packet delivered while shutting down reaches no handler")
+    void nothingIsDispatchedAfterShutdown() throws Exception {
+        InMemoryBus bus = new InMemoryBus();
+        ForwardingTransport receiving = new ForwardingTransport(bus.transport());
+        receiving.keepDeliveringAfterClose = true;
+        Conduit sender = Conduit.builder().transport(bus.transport()).instanceId("a").unregistered().build();
+        Conduit receiver = Conduit.builder().transport(receiving).instanceId("b").handlerExecutor(Runnable::run).unregistered().build();
+        AtomicInteger handled = new AtomicInteger();
+        for (Conduit c : new Conduit[]{sender, receiver}) {
+            c.registerPacket(Ping.class);
+            c.start();
+        }
+        receiver.registerHandler(Ping.class, (packet, ack) -> { handled.incrementAndGet(); return null; });
+
+        receiver.shutdown();
+        sender.send(new Ping("in flight")).get(5, TimeUnit.SECONDS);
+
+        assertThat(handled.get()).isZero();
+        assertThat(receiver.send(new Ping("from the grave"))).isCompletedExceptionally();
+        sender.shutdown();
+    }
+
+    @Test
+    @DisplayName("A start whose subscriptions failed leaves the instance stopped, and can be retried")
+    void failedStartCanBeRetried() throws Exception {
+        InMemoryBus bus = new InMemoryBus();
+        ForwardingTransport flaky = new ForwardingTransport(bus.transport());
+        flaky.failNextSubscriptions.set(1);
+        Conduit conduit = Conduit.builder().transport(flaky).instanceId("flaky").handlerExecutor(Runnable::run).unregistered().build();
+        Conduit other = Conduit.builder().transport(bus.transport()).instanceId("other").unregistered().build();
+        conduit.registerPacket(Ping.class);
+        other.registerPacket(Ping.class);
+        other.start();
+
+        assertThatThrownBy(conduit::start).hasMessageContaining("simulated");
+        assertThat(conduit.isStarted()).isFalse();
+
+        conduit.start();
+        AtomicInteger handled = new AtomicInteger();
+        conduit.registerHandler(Ping.class, (packet, ack) -> { handled.incrementAndGet(); return null; });
+        other.send(new Ping("after retry")).get(5, TimeUnit.SECONDS);
+        assertThat(handled.get()).isEqualTo(1);
+        conduit.shutdown();
+        other.shutdown();
+    }
+
+    @Test
+    @DisplayName("A channel whose subscription failed is subscribed again by registering the type again")
+    void failedChannelSubscriptionIsRetried() throws Exception {
+        InMemoryBus bus = new InMemoryBus();
+        Conduit sender = Conduit.builder().transport(bus.transport()).instanceId("a").unregistered().build();
+        Conduit receiver = Conduit.builder().transport(bus.transport()).instanceId("b").handlerExecutor(Runnable::run).unregistered().build();
+        sender.start();
+        receiver.start();
+        sender.registerPacket(Custom.class).get(5, TimeUnit.SECONDS);
+
+        bus.disconnect(receiver.transport());
+        assertThat(receiver.registerPacket(Custom.class)).isCompletedExceptionally();
+        bus.reconnect(receiver.transport());
+        receiver.registerPacket(Custom.class).get(5, TimeUnit.SECONDS);
+
+        AtomicInteger handled = new AtomicInteger();
+        receiver.registerHandler(Custom.class, (packet, ack) -> { handled.incrementAndGet(); return null; });
+        sender.send(new Custom("now subscribed")).get(5, TimeUnit.SECONDS);
+        assertThat(handled.get()).isEqualTo(1);
+        sender.shutdown();
+        receiver.shutdown();
+    }
+
+    @Test
+    @DisplayName("By default, handlers run on a thread of the instance, stopped by shutdown()")
+    void defaultHandlerThread() throws Exception {
+        InMemoryBus bus = new InMemoryBus();
+        Conduit sender = Conduit.builder().transport(bus.transport()).instanceId("a").unregistered().build();
+        Conduit receiver = Conduit.builder().transport(bus.transport()).instanceId("b").unregistered().build();
+        for (Conduit c : new Conduit[]{sender, receiver}) {
+            c.registerPacket(Ping.class);
+            c.start();
+        }
+        AtomicReference<String> thread = new AtomicReference<>();
+        receiver.registerHandler(Ping.class, (packet, ack) -> { thread.set(Thread.currentThread().getName()); return null; });
+
+        sender.send(new Ping("x")).get(5, TimeUnit.SECONDS);
+        await().atMost(5, TimeUnit.SECONDS).until(() -> thread.get() != null);
+        assertThat(thread.get()).isEqualTo("conduit-handler-b");
+
+        receiver.shutdown();
+        sender.shutdown();
+        await().atMost(5, TimeUnit.SECONDS).until(() -> Thread.getAllStackTraces().keySet().stream()
+                .noneMatch(t -> t.getName().equals("conduit-handler-b")));
     }
 }

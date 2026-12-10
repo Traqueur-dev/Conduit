@@ -52,14 +52,6 @@ public class HandlerRegistry {
     }
 
     /**
-     * @param packetClass the packet class
-     * @return true if a handler is registered
-     */
-    public boolean hasHandler(Class<? extends Packet> packetClass) {
-        return handlers.containsKey(packetClass);
-    }
-
-    /**
      * Unregisters the handler of a packet type.
      *
      * @param packetClass the packet class

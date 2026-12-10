@@ -93,3 +93,18 @@ tasks.register("publishAll") {
         dependsOn(it.tasks.publish)
     }
 }
+// examples/ is documentation: compiled by every `check`, so that it cannot drift from the API.
+sourceSets {
+    create("examples") {
+        java.srcDir("examples")
+    }
+}
+
+dependencies {
+    "examplesImplementation"(project(":conduit-redis"))
+    "examplesImplementation"(project(":conduit-rabbitmq"))
+}
+
+tasks.named("check") {
+    dependsOn("compileExamplesJava")
+}

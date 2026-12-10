@@ -197,10 +197,6 @@ public final class PacketEnvelope {
     /** @return a copy of the signature, or null */
     public byte[] signature() { return signature == null ? null : signature.clone(); }
 
-    byte[] signedDataUnsafe() { return signedData; }
-
-    byte[] signatureUnsafe() { return signature; }
-
     /**
      * Encodes the envelope, signing it with {@code signer} when it is not null.
      *

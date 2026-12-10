@@ -144,7 +144,7 @@ class RedisTransportTest {
         }
         AtomicInteger stagingGot = new AtomicInteger();
         staging.registerHandler(AllowedPacket.class, (p, ack) -> { stagingGot.incrementAndGet(); return null; });
-        prod2.registerHandler(AllowedPacket.class, (p, ack) -> { ack.accept(AckResponse.success("x")); return null; });
+        prod2.registerHandler(AllowedPacket.class, (p, ack) -> { ack.accept(AckResponse.ok()); return null; });
 
         RedisClient spy = RedisClient.create(uri());
         try (StatefulRedisPubSubConnection<String, String> pubSub = spy.connectPubSub()) {

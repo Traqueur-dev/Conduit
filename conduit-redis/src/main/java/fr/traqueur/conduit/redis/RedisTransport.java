@@ -1,5 +1,6 @@
 package fr.traqueur.conduit.redis;
 
+import fr.traqueur.conduit.transport.NoRouteException;
 import fr.traqueur.conduit.transport.Transport;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
@@ -53,10 +54,10 @@ public class RedisTransport implements Transport {
 
     private DefaultClientResources ownedResources;
     private RedisClient ownedClient;
-    private StatefulRedisConnection<String, byte[]> connection;
-    private StatefulRedisPubSubConnection<String, byte[]> pubSubConnection;
-    private RedisAsyncCommands<String, byte[]> commands;
-    private RedisPubSubAsyncCommands<String, byte[]> pubSub;
+    private volatile StatefulRedisConnection<String, byte[]> connection;
+    private volatile StatefulRedisPubSubConnection<String, byte[]> pubSubConnection;
+    private volatile RedisAsyncCommands<String, byte[]> commands;
+    private volatile RedisPubSubAsyncCommands<String, byte[]> pubSub;
 
     private final Map<String, Route> routes = new ConcurrentHashMap<>();
 
@@ -132,8 +133,21 @@ public class RedisTransport implements Transport {
         return builder.build();
     }
 
+    /**
+     * Opens the connections. If that fails, whatever was opened is closed again, so that a
+     * failed attempt leaks no thread and {@code connect()} can be retried.
+     */
     @Override
     public void connect() {
+        try {
+            open();
+        } catch (RuntimeException e) {
+            close();
+            throw e;
+        }
+    }
+
+    private void open() {
         RedisClient client;
         if (providedClient != null) {
             client = providedClient;
@@ -165,9 +179,23 @@ public class RedisTransport implements Transport {
         return publish(channelPrefix + channel, data);
     }
 
+    /**
+     * Publishes on {@code <prefix><channel>:<targetId>}; fails with a {@link NoRouteException}
+     * when Redis reports no subscriber on it.
+     */
     @Override
     public CompletableFuture<Void> sendTo(String channel, String targetId, byte[] data) {
-        return publish(channelPrefix + channel + ":" + targetId, data);
+        String physical = channelPrefix + channel + ":" + targetId;
+        RedisAsyncCommands<String, byte[]> c = commands;
+        if (c == null || !isConnected()) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Redis transport is not connected"));
+        }
+        return c.publish(physical, data).toCompletableFuture().thenApply(receivers -> {
+            if (receivers == null || receivers == 0L) {
+                throw new NoRouteException(channel, targetId);
+            }
+            return null;
+        });
     }
 
     @Override
@@ -213,25 +241,32 @@ public class RedisTransport implements Transport {
     public void close() {
         if (pubSubConnection != null) {
             pubSubConnection.close();
+            pubSubConnection = null;
         }
         if (connection != null) {
             connection.close();
+            connection = null;
         }
+        commands = null;
+        pubSub = null;
         routes.clear();
         if (ownedClient != null) {
             ownedClient.shutdown();
+            ownedClient = null;
         }
         if (ownedResources != null) {
             ownedResources.shutdown();
+            ownedResources = null;
         }
         LOGGER.info("Redis transport closed");
     }
 
     private CompletableFuture<Void> publish(String physical, byte[] data) {
-        if (!isConnected()) {
+        RedisAsyncCommands<String, byte[]> c = commands;
+        if (c == null || !isConnected()) {
             return CompletableFuture.failedFuture(new IllegalStateException("Redis transport is not connected"));
         }
-        return done(commands.publish(physical, data));
+        return done(c.publish(physical, data));
     }
 
     private CompletableFuture<Void> subscribePhysical(String physical, String logical, BiConsumer<String, byte[]> handler) {

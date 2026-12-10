@@ -28,9 +28,10 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -52,7 +53,15 @@ import java.util.function.Consumer;
  *
  * <p>Acknowledgments travel back on a reply channel per instance,
  * {@code <defaultChannel>:ack}, unicast to the requester: it is subscribed once at start, and an
- * ACK request costs a single publish.</p>
+ * ACK request costs a single publish. A broadcast is answered only by instances whose handler
+ * ran: one that does not know the type, has no handler or cannot decode the packet stays silent,
+ * so it can never answer before the instance that does the work.</p>
+ *
+ * <p>Threads: handlers run on the {@linkplain ConduitBuilder#handlerExecutor(Executor) handler
+ * executor}, by default a single thread owned by this instance, never the transport's I/O
+ * thread. The futures returned by {@code send*} complete on a transport thread (or, for an ACK
+ * timeout, on the JDK's delay thread): continue on your own thread with
+ * {@code thenAcceptAsync(callback, executor)}, e.g. the server's main thread.</p>
  *
  * @author Traqueur
  */
@@ -76,6 +85,7 @@ public class Conduit {
     private final String registryKey;
     private final boolean requireWireNames;
     private final Executor handlerExecutor;
+    private final ExecutorService ownedHandlerExecutor;
     private final EnvelopeSigner signer;
     private final EnvelopeVerifier verifier;
     private final Duration maxClockSkew;
@@ -108,7 +118,18 @@ public class Conduit {
         this.instanceId = b.instanceId;
         this.registryKey = registryKey;
         this.requireWireNames = b.requireWireNames;
-        this.handlerExecutor = b.handlerExecutor;
+        if (b.handlerExecutor != null) {
+            this.handlerExecutor = b.handlerExecutor;
+            this.ownedHandlerExecutor = null;
+        } else {
+            String threadName = "conduit-handler-" + (registryKey != null ? registryKey : b.instanceId);
+            this.ownedHandlerExecutor = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, threadName);
+                t.setDaemon(true);
+                return t;
+            });
+            this.handlerExecutor = ownedHandlerExecutor;
+        }
         this.signer = b.signer;
         this.verifier = b.verifier;
         this.maxClockSkew = b.maxClockSkew;
@@ -158,7 +179,8 @@ public class Conduit {
      *
      * @param packetClass the packet class
      * @return a future that completes once the type's channel is subscribed (immediately before
-     *         start, or when the channel already was)
+     *         start, or when the channel already was). If it fails, registering the type again
+     *         retries the subscription
      * @throws IllegalArgumentException if wire names are required and the class has none
      * @throws IllegalStateException    if the wire name belongs to another class, or the class is
      *                                  already registered under another name
@@ -207,9 +229,11 @@ public class Conduit {
             ChannelState state = channels.computeIfAbsent(channel, c -> new ChannelState());
             if (added) {
                 state.refs++;
-                if (state.refs == 1 && started) {
-                    state.subscribed = subscribeChannel(channel);
-                }
+            }
+            // Subscribe the first user of the channel, or retry a subscription that failed (e.g.
+            // during a reconnection): registering the type again is how a caller retries.
+            if (started && ((added && state.refs == 1) || state.subscribed.isCompletedExceptionally())) {
+                state.subscribed = subscribeChannel(channel);
             }
             LOGGER.debug("Registered packet {} as '{}' on channel {}", packetClass.getName(), wireName, channel);
             return state.subscribed;
@@ -255,8 +279,9 @@ public class Conduit {
     }
 
     /**
-     * Removes the handler of a packet type. The type stays registered: its packets are then
-     * answered with "No handler registered" when they require an ACK.
+     * Removes the handler of a packet type. The type stays registered: its unicast packets are
+     * then answered with "No handler registered" when they require an ACK (broadcasts are not
+     * answered, see the class documentation).
      *
      * @param packetClass the packet class
      * @return whether a handler was removed
@@ -272,8 +297,8 @@ public class Conduit {
      *
      * @param packet the packet
      * @return a future that completes once the transport published it, and fails if the type is
-     *         not registered, serialization failed, the transport is disconnected, or the backend
-     *         refused the publication
+     *         not registered, serialization failed, this instance is shut down, the transport is
+     *         disconnected, or the backend refused the publication
      */
     public CompletableFuture<Void> send(Packet packet) {
         return publish(packet, null, null);
@@ -284,7 +309,9 @@ public class Conduit {
      *
      * @param packet   the packet
      * @param targetId the target instance id
-     * @return a future, as for {@link #send(Packet)}
+     * @return a future, as for {@link #send(Packet)}; it also fails with a
+     *         {@link fr.traqueur.conduit.transport.NoRouteException} when no instance with that
+     *         id listens on the packet's channel
      */
     public CompletableFuture<Void> sendTo(Packet packet, String targetId) {
         Objects.requireNonNull(targetId, "targetId");
@@ -326,6 +353,9 @@ public class Conduit {
         String wire = registration.wireName();
         CompletableFuture<Void> published;
         try {
+            if (shutdown) {
+                throw new IllegalStateException("Conduit " + instanceId + " is shut down");
+            }
             if (!transport.isConnected()) {
                 throw new IllegalStateException("Transport " + transport.getType() + " is not connected");
             }
@@ -382,6 +412,9 @@ public class Conduit {
      * Connects the transport and subscribes the default channel, the reply channel and the
      * channel of every registered type. Returns once every subscription is active.
      *
+     * <p>If a subscription fails or times out, the transport is closed again and this instance
+     * is left not started, so that {@code start()} can be called again.</p>
+     *
      * @throws Exception if the connection or a subscription fails
      */
     public void start() throws Exception {
@@ -405,14 +438,34 @@ public class Conduit {
         try {
             CompletableFuture.allOf(subscriptions.toArray(new CompletableFuture[0]))
                     .get(START_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (ExecutionException e) {
-            throw e.getCause() instanceof Exception cause ? cause : e;
+        } catch (ExecutionException | TimeoutException | InterruptedException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            Exception failure = e instanceof ExecutionException && e.getCause() instanceof Exception cause ? cause : e;
+            abortStart(failure);
+            throw failure;
         }
         LOGGER.info("Conduit started on {} channel(s) with instanceId: {}", channels.size() + 1, instanceId);
     }
 
+    /** Undoes a start whose subscriptions failed, so that it can be retried. */
+    private void abortStart(Exception failure) {
+        synchronized (lifecycleLock) {
+            started = false;
+        }
+        LOGGER.error("Conduit {} failed to start, closing the transport so that start() can be retried", instanceId, failure);
+        try {
+            transport.close();
+        } catch (Exception closeError) {
+            failure.addSuppressed(closeError);
+        }
+    }
+
     /**
-     * Shuts down: leaves the registry, fails the pending acknowledgments, closes the transport.
+     * Shuts down: leaves the registry, fails the pending acknowledgments, closes the transport,
+     * then stops the handler thread if this instance owns it (handlers already queued still run).
+     * Packets that arrive meanwhile are dropped, and sending fails from now on.
      */
     public void shutdown() {
         synchronized (lifecycleLock) {
@@ -438,6 +491,9 @@ public class Conduit {
             transport.close();
         } catch (Exception e) {
             LOGGER.error("Error while closing transport {}", transport.getType(), e);
+        }
+        if (ownedHandlerExecutor != null) {
+            ownedHandlerExecutor.shutdown();
         }
         LOGGER.info("Conduit shutdown complete");
     }
@@ -475,6 +531,9 @@ public class Conduit {
     // ===== Reception =====
 
     private void handleIncoming(String channel, byte[] data, boolean broadcast) {
+        if (shutdown) {
+            return; // Delivered while shutting down: the application may already be gone.
+        }
         try {
             receive(channel, data, broadcast);
         } catch (RuntimeException e) {
@@ -528,7 +587,7 @@ public class Conduit {
             if (loggedUnknownTypes.size() < LOG_KEYS_CAP && loggedUnknownTypes.add(wire)) {
                 LOGGER.debug("Unknown packet type '{}' on {} (logged once)", wire, channel);
             }
-            sendAck(envelope, AckResponse.failure(envelope.packetId(), "Unknown packet type: " + wire));
+            answerUnhandled(envelope, "Unknown packet type: " + wire);
             return;
         }
 
@@ -540,8 +599,11 @@ public class Conduit {
             }
         } catch (Exception e) {
             metrics.recordRefused(wire);
-            LOGGER.warn("Cannot decode packet '{}' from {}", wire, envelope.senderId(), e);
-            sendAck(envelope, AckResponse.failure(envelope.packetId(), "Cannot decode packet: " + e.getMessage()));
+            if (logAllowed(envelope.senderId())) {
+                LOGGER.warn("Cannot decode packet '{}' from {} (further failures from this sender muted for a minute)",
+                        wire, envelope.senderId(), e);
+            }
+            answerUnhandled(envelope, "Cannot decode packet: " + e.getMessage());
             return;
         }
         metrics.recordReceived(wire);
@@ -583,7 +645,8 @@ public class Conduit {
     }
 
     private void dispatch(PacketEnvelope envelope, Packet packet, String wire) {
-        Consumer<AckResponse> ackCallback = envelope.requiresAck() ? ack -> sendAck(envelope, ack) : null;
+        // Never null: without an ACK request, sendAck does nothing.
+        Consumer<AckResponse> ackCallback = ack -> sendAck(envelope, Objects.requireNonNull(ack, "ack"));
         Runnable task = () -> {
             CompletableFuture<Boolean> handled;
             try {
@@ -596,10 +659,10 @@ public class Conduit {
                     Throwable cause = unwrap(error);
                     metrics.recordHandlerFailure(wire);
                     LOGGER.warn("Handler for packet '{}' failed", wire, cause);
-                    sendAck(envelope, AckResponse.failure(envelope.packetId(), String.valueOf(cause.getMessage())));
+                    sendAck(envelope, AckResponse.fail(String.valueOf(cause.getMessage())));
                 } else if (!found) {
                     LOGGER.debug("No handler for packet '{}'", wire);
-                    sendAck(envelope, AckResponse.failure(envelope.packetId(), "No handler registered"));
+                    answerUnhandled(envelope, "No handler registered");
                 }
             });
         };
@@ -608,7 +671,7 @@ public class Conduit {
         } catch (RejectedExecutionException e) {
             metrics.recordHandlerFailure(wire);
             LOGGER.warn("Handler executor refused packet '{}' from {}: dropped", wire, envelope.senderId(), e);
-            sendAck(envelope, AckResponse.failure(envelope.packetId(), "Handler executor refused the packet"));
+            answerUnhandled(envelope, "Handler executor refused the packet");
         }
     }
 
@@ -624,6 +687,17 @@ public class Conduit {
         }
         if (pendingAcks.remove(envelope.ackId(), pending)) {
             pending.future.complete(envelope.ackResponseBody());
+        }
+    }
+
+    /**
+     * NACKs a packet this instance cannot handle (unknown type, no handler, undecodable, refused
+     * by the executor), but only when it was sent to this instance: on a broadcast, staying
+     * silent lets the instance that does handle it answer, instead of losing the race to a NACK.
+     */
+    private void answerUnhandled(PacketEnvelope envelope, String reason) {
+        if (envelope.target() != null) {
+            sendAck(envelope, AckResponse.fail(reason));
         }
     }
 
@@ -650,6 +724,14 @@ public class Conduit {
     private void refuse(PacketEnvelope envelope, String reason) {
         metrics.recordRefused(envelope != null ? envelope.wireName() : null);
         String sender = envelope != null ? envelope.senderId() : "?";
+        if (logAllowed(sender)) {
+            LOGGER.warn("Refused envelope from {}: {} ({}; further refusals from this sender muted for a minute)",
+                    sender, reason, envelope);
+        }
+    }
+
+    /** At most one warning per sender per minute, for refusals and undecodable packets alike. */
+    private boolean logAllowed(String sender) {
         long now = System.currentTimeMillis();
         if (lastRefusalLog.size() >= LOG_KEYS_CAP) {
             lastRefusalLog.clear(); // Senders are attacker-controlled: never let this map grow without bound.
@@ -657,9 +739,9 @@ public class Conduit {
         Long previous = lastRefusalLog.get(sender);
         if (previous == null || now - previous >= REFUSAL_LOG_INTERVAL_MS) {
             lastRefusalLog.put(sender, now);
-            LOGGER.warn("Refused envelope from {}: {} ({}; further refusals from this sender muted for a minute)",
-                    sender, reason, envelope);
+            return true;
         }
+        return false;
     }
 
     // ===== Helpers =====
@@ -724,29 +806,6 @@ public class Conduit {
 
     private record PendingAck(CompletableFuture<AckResponse> future, String targetId) {}
 
-    /**
-     * Remembers the ids of accepted envelopes for as long as their timestamp is within the clock
-     * skew: past that, the timestamp check refuses them anyway.
-     */
-    private static final class ReplayGuard {
-        private final Map<String, Long> seen = new ConcurrentHashMap<>();
-        private final ConcurrentLinkedQueue<Map.Entry<String, Long>> expiries = new ConcurrentLinkedQueue<>();
-
-        boolean firstSeen(String key, long expiresAt, long now) {
-            Map.Entry<String, Long> head;
-            while ((head = expiries.peek()) != null && head.getValue() < now) {
-                if (expiries.remove(head)) {
-                    seen.remove(head.getKey(), head.getValue());
-                }
-            }
-            if (seen.putIfAbsent(key, expiresAt) != null) {
-                return false;
-            }
-            expiries.add(Map.entry(key, expiresAt));
-            return true;
-        }
-    }
-
     // ===== Builder =====
 
     /**
@@ -771,7 +830,7 @@ public class Conduit {
         private String name;
         private boolean unregistered;
         private boolean requireWireNames;
-        private Executor handlerExecutor = Runnable::run;
+        private Executor handlerExecutor;
         private EnvelopeSigner signer;
         private EnvelopeVerifier verifier;
         private Duration maxClockSkew = Duration.ofSeconds(30);
@@ -874,15 +933,22 @@ public class Conduit {
 
         /**
          * The executor every handler is called on. Decoding stays on the transport thread. Order of
-         * reception on a channel is kept when the executor runs tasks one at a time in submission
-         * order. A refused task drops the packet (logged, counted, NACKed if an ACK was required).
-         * Default: the transport thread.
+         * reception is kept when the executor runs tasks one at a time in submission order. A
+         * refused task drops the packet (logged, counted, NACKed if it was sent to this instance
+         * with an ACK request). This executor is never shut down by Conduit.
+         *
+         * <p>Default: a single daemon thread owned by the instance and stopped by
+         * {@link Conduit#shutdown()}: handlers run one at a time in order of reception, whatever
+         * the transport, and may block (even on {@code sendWithAck(...).join()}) without stalling
+         * reception. On a Minecraft server, pass the main-thread executor to touch the game from
+         * handlers; {@code Runnable::run} runs them on the transport thread (fastest, but a
+         * blocking handler then stalls all reception).</p>
          *
          * @param handlerExecutor the executor
          * @return this builder
          */
         public ConduitBuilder handlerExecutor(Executor handlerExecutor) {
-            this.handlerExecutor = handlerExecutor;
+            this.handlerExecutor = Objects.requireNonNull(handlerExecutor, "handlerExecutor");
             return this;
         }
 
@@ -949,7 +1015,6 @@ public class Conduit {
             Objects.requireNonNull(compressor, "compressor");
             Objects.requireNonNull(defaultChannel, "defaultChannel");
             Objects.requireNonNull(instanceId, "instanceId");
-            Objects.requireNonNull(handlerExecutor, "handlerExecutor");
             Objects.requireNonNull(clock, "clock");
             if (maxClockSkew == null || maxClockSkew.isNegative() || maxClockSkew.isZero()) {
                 throw new IllegalArgumentException("maxClockSkew must be positive");
