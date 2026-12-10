@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 — unreleased
+## 3.0.0 — 2026-12-10
 
 A major version: behaviours change, the send methods only accept the packets whose interface
 offers them, and the APIs that were wrong are removed rather than deprecated. The wire format
