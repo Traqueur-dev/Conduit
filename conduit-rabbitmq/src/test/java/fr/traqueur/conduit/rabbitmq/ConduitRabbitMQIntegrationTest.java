@@ -2,7 +2,7 @@ package fr.traqueur.conduit.rabbitmq;
 
 import fr.traqueur.conduit.core.BaseConduitIntegrationTest;
 import fr.traqueur.conduit.transport.Transport;
-import org.testcontainers.containers.RabbitMQContainer;
+import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;

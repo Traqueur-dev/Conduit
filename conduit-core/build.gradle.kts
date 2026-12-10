@@ -1,6 +1,5 @@
 dependencies {
     api("com.google.code.gson:gson:2.13.2")
-    implementation("org.apache.commons:commons-compress:1.28.0")
     api("org.slf4j:slf4j-api:2.0.17")
 }
 

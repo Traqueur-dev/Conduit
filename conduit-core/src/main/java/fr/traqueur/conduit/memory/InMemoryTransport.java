@@ -1,5 +1,6 @@
 package fr.traqueur.conduit.memory;
 
+import fr.traqueur.conduit.transport.NoRouteException;
 import fr.traqueur.conduit.transport.Transport;
 
 import java.util.concurrent.CompletableFuture;
@@ -37,7 +38,11 @@ public final class InMemoryTransport implements Transport {
 
     @Override
     public CompletableFuture<Void> sendTo(String channel, String targetId, byte[] data) {
-        return publish(prefix + channel + ":" + targetId, data);
+        String physical = prefix + channel + ":" + targetId;
+        if (connected && !bus.hasSubscriber(physical)) {
+            return CompletableFuture.failedFuture(new NoRouteException(channel, targetId));
+        }
+        return publish(physical, data);
     }
 
     @Override

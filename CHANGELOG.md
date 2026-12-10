@@ -1,5 +1,85 @@
 # Changelog
 
+## 3.0.0 — unreleased
+
+A major version: behaviours change, the send methods only accept the packets whose interface
+offers them, and the APIs that were wrong are removed rather than deprecated. The wire format
+does not change: instances on 3.0.0 and on 2.0.0 can share a bus during the upgrade.
+
+### Breaking changes
+
+- **The send methods follow the packet interfaces.** `Conduit.sendTo` takes a `TargetablePacket`,
+  `sendWithAck(packet, timeout)` an `AcknowledgeablePacket`, `sendWithAck(packet, targetId,
+  timeout)` a `TargetableAcknowledgeablePacket`: a wrong call no longer compiles. `send(Packet)`
+  throws an `UnsupportedOperationException` naming the right method for a targetable or
+  acknowledgeable packet, and `sendTo` for a targetable acknowledgeable one, exactly as the
+  default methods of the interfaces already did.
+- **A targetable packet is never broadcast, with or without ACK.**
+  `TargetableAcknowledgeablePacket` used to inherit the broadcast `sendWithAck()` and
+  `sendWithAck(timeoutMs)` of `AcknowledgeablePacket`; both now throw an
+  `UnsupportedOperationException`, and so does `Conduit.sendWithAck(packet, timeoutMs)` for such
+  a packet. Use `sendWithAck(targetId)` / `sendWithAck(packet, targetId, timeoutMs)`.
+- `AckResponse.success(packetId...)`, `failure(packetId...)` and `error(...)` are removed: use
+  `AckResponse.ok()`, `ok(message)`, `fail(message)` (the id was ignored anyway: Conduit sets the
+  id of the request answered).
+- `RabbitMQConfig.of(host, port)` is removed: its `guest/guest` credentials are only accepted
+  from localhost by RabbitMQ. Use `localhost()` or `of(host, port, username, password)`.
+- `HandlerRegistry.hasHandler` and `PacketRegistry.isChannelUsed` are removed (unused, and
+  unreachable from a `Conduit`).
+
+- **Handlers no longer run on the transport thread by default.** The default `handlerExecutor`
+  is a single daemon thread owned by the instance (`conduit-handler-<name>`), stopped by
+  `shutdown()`. Handlers still run one at a time in order of reception, now with every transport
+  (RabbitMQ used to call them concurrently from its pool), and a handler can block, even on
+  `sendWithAck(...).join()`, without stalling reception: on Redis that used to freeze all
+  reception until the ACK timed out. `handlerExecutor(Runnable::run)` restores the old behaviour.
+- **A broadcast is no longer NACKed by instances that cannot handle it.** An unknown type, a
+  missing handler, an undecodable payload or a refused executor is NACKed only on a unicast. On a
+  broadcast with ACK, the first answer wins, and an instance without handler used to answer
+  "No handler registered" before the instance that did the work.
+- **`sendTo` to an instance that is not running fails with `NoRouteException`** (new, in
+  `fr.traqueur.conduit.transport`), on every transport, instead of succeeding silently; so does
+  `sendWithAck(packet, targetId, ...)`, at once instead of after its timeout. Redis reads the
+  receiver count of `PUBLISH`; RabbitMQ publishes unicasts `mandatory`.
+- **The ACK callback is never null.** It does nothing when the sender asked for no ACK.
+- **Nothing after `shutdown()`.** Sending fails, and packets still delivered are dropped instead
+  of reaching handlers. A RabbitMQ transport on a provided connection no longer publishes after
+  `close()`.
+
+### Fixed
+
+- RabbitMQ: `close()` during an outage now closes an owned connection (`abort()`), which stops
+  its automatic recovery. It used to reconnect later and deliver to handlers of a closed
+  application, leaking threads and the plugin's classloader.
+- RabbitMQ: `broadcast`/`sendTo` no longer block the caller. Publishing (exchange declaration,
+  channel opening, `basicPublish` under broker flow control) runs on a thread of the transport,
+  in order.
+- Redis: a failed `connect()` closes what it opened, so retrying no longer leaks client resources
+  and their threads.
+- `start()` whose subscriptions fail closes the transport and leaves the instance stopped, so it
+  can be retried. A channel whose subscription failed is subscribed again by registering the type
+  again (it used to keep the failed future forever).
+- Undecodable payloads are logged at most once per sender per minute, like refusals.
+- `GzipCompressor` refuses a payload that decompresses past 16 MiB by default (configurable), so
+  a small hostile payload cannot expand into gigabytes.
+
+### Added
+
+- **NATS transport** (`conduit-nats`, jnats 2.27.0): `NatsTransport` from a `NatsConfig`, jnats
+  `Options` or a provided `Connection` (never closed), with a channel prefix. Publishes are
+  confirmed by a round trip and fail on a permission violation (`NatsPermissionException`); a
+  unicast is a request answered on arrival, so one without recipient fails with
+  `NoRouteException`. It runs the shared suite, and is in the BOM.
+- `AckResponse.ok()`, `ok(String)`, `fail(String)`.
+- The `Transport` Javadoc states the threading and close contract.
+- A warning when a `RabbitMQConfig` uses `guest` on a host other than localhost.
+
+### Build
+
+- `commons-compress` removed (never used).
+- Testcontainers aligned on 2.0.2 (`testcontainers-junit-jupiter`, `testcontainers-rabbitmq`).
+- `examples/` is compiled by `check`.
+
 ## 2.0.0 — 2026-10-22
 
 A major version: the wire format, the `Transport` interface and several signatures change, with

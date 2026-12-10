@@ -13,7 +13,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.Container.ExecResult;
-import org.testcontainers.containers.RabbitMQContainer;
+import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
@@ -119,6 +119,27 @@ class RabbitMQTransportTest {
     }
 
     @Test
+    @DisplayName("Nothing is published after close() or shutdown(), even on a provided connection")
+    void nothingIsPublishedAfterClose() throws Exception {
+        try (Connection application = admin().newConnection()) {
+            RabbitMQTransport transport = new RabbitMQTransport(application);
+            Conduit conduit = conduit(transport, "closed", "closed-test");
+            conduit.registerPacket(Hello.class);
+            conduit.start();
+            conduit.send(new Hello("before")).get(10, TimeUnit.SECONDS);
+
+            conduit.shutdown();
+
+            assertThat(application.isOpen()).isTrue();
+            assertThat(transport.isConnected()).isFalse();
+            assertThatThrownBy(() -> conduit.send(new Hello("after")).get(10, TimeUnit.SECONDS))
+                    .isInstanceOf(ExecutionException.class).hasCauseInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> transport.broadcast("closed-test", new byte[]{1}).get(10, TimeUnit.SECONDS))
+                    .isInstanceOf(ExecutionException.class).hasCauseInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Test
     @DisplayName("A permission refusal fails the send future and the subscription future, and nothing else")
     void permissionRefusalFailsTheFuture() throws Exception {
         RabbitMQTransport transport = RabbitMQTransport.builder()
@@ -132,7 +153,7 @@ class RabbitMQTransportTest {
                 .channelPrefix("lobby:").build(), "lobby-2", "packets");
         peer.registerPacket(AllowedPacket.class);
         peer.start();
-        peer.registerHandler(AllowedPacket.class, (p, ack) -> { ack.accept(AckResponse.success("x", "ok")); return null; });
+        peer.registerHandler(AllowedPacket.class, (p, ack) -> { ack.accept(AckResponse.ok("ok")); return null; });
 
         CompletableFuture<Void> subscription = lobby.registerPacket(ForbiddenPacket.class);
         assertThatThrownBy(() -> subscription.get(10, TimeUnit.SECONDS))

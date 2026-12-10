@@ -1,6 +1,6 @@
 # Conduit
 
-A lightweight, high-performance Java messaging library for distributed microservices communication. Conduit provides a unified abstraction over different message transport mechanisms (Redis, RabbitMQ) with support for broadcast/unicast messaging, acknowledgments, and flexible serialization.
+A lightweight, high-performance Java messaging library for distributed microservices communication. Conduit provides a unified abstraction over different message transport mechanisms (Redis, RabbitMQ, NATS) with support for broadcast/unicast messaging, acknowledgments, and flexible serialization.
 
 [![Java](https://img.shields.io/badge/Java-21-blue.svg)](https://openjdk.java.net/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -9,7 +9,7 @@ https://github.com/user-attachments/assets/cc4a9b60-3f68-450d-a652-8db21d36e49f
 
 ## Features
 
-- **Multiple Transport Backends**: Redis (PubSub) and RabbitMQ (AMQP) implementations
+- **Multiple Transport Backends**: Redis (PubSub), RabbitMQ (AMQP) and NATS implementations
 - **Flexible Messaging Patterns**:
   - Broadcast (pub/sub to all instances)
   - Unicast (direct messaging to specific instance)
@@ -32,10 +32,12 @@ Import `conduit-bom` to manage all module and dependency versions centrally:
 **Gradle (Kotlin DSL):**
 ```kotlin
 dependencies {
-    implementation(platform("fr.traqueur.conduit:conduit-bom:2.0.0"))
+    implementation(platform("fr.traqueur.conduit:conduit-bom:3.0.0"))
     implementation("fr.traqueur.conduit:conduit-redis")      // Redis transport
     // OR
     implementation("fr.traqueur.conduit:conduit-rabbitmq")  // RabbitMQ transport
+    // OR
+    implementation("fr.traqueur.conduit:conduit-nats")      // NATS transport
 }
 ```
 
@@ -46,7 +48,7 @@ dependencies {
     <dependency>
       <groupId>fr.traqueur.conduit</groupId>
       <artifactId>conduit-bom</artifactId>
-      <version>2.0.0</version>
+      <version>3.0.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -66,9 +68,11 @@ dependencies {
 ```gradle
 dependencies {
     // Choose your transport (conduit-core is included transitively)
-    implementation 'fr.traqueur.conduit:conduit-redis:2.0.0'
+    implementation 'fr.traqueur.conduit:conduit-redis:3.0.0'
     // OR
-    implementation 'fr.traqueur.conduit:conduit-rabbitmq:2.0.0'
+    implementation 'fr.traqueur.conduit:conduit-rabbitmq:3.0.0'
+    // OR
+    implementation 'fr.traqueur.conduit:conduit-nats:3.0.0'
 }
 ```
 
@@ -188,17 +192,25 @@ new ConfigReloadPacket("server.properties")
         }
     });
 
-// Receiver - send acknowledgment
+// Receiver - send acknowledgment (the callback is never null)
 conduit.registerHandler(ConfigReloadPacket.class, (packet, ackCallback) -> {
     try {
         // Reload configuration...
-        ackCallback.accept(AckResponse.success(packet.toString(), "Config loaded"));
+        ackCallback.accept(AckResponse.ok("Config loaded"));
     } catch (Exception e) {
-        ackCallback.accept(AckResponse.failure(packet.toString(), e.getMessage()));
+        ackCallback.accept(AckResponse.fail(e.getMessage()));
     }
     return null;
 });
 ```
+
+A broadcast with ACK completes with the first answer, and only instances whose handler ran
+answer it: an instance that does not know the type, has no handler, or cannot decode the packet
+stays silent. A unicast to such an instance is NACKed, and a unicast to an instance that is not
+running fails at once with a `NoRouteException`.
+
+The futures of `send*` complete on a transport thread, not the server's main thread: continue
+with `thenAcceptAsync(callback, mainThreadExecutor)` before touching the game.
 
 ### Custom Channels
 
@@ -275,10 +287,7 @@ import fr.traqueur.conduit.rabbitmq.RabbitMQTransport;
 // Localhost (default)
 RabbitMQConfig config = RabbitMQConfig.localhost();
 
-// Custom host/port
-RabbitMQConfig config = RabbitMQConfig.of("rabbitmq.example.com", 5672);
-
-// With authentication
+// With authentication (RabbitMQ only accepts guest/guest from localhost)
 RabbitMQConfig config = RabbitMQConfig.of("rabbitmq.example.com", 5672, "user", "pass");
 
 // Full configuration
@@ -300,6 +309,42 @@ RabbitMQTransport transport = RabbitMQTransport.builder()
 Publishing uses publisher confirms. A refused publication (nack, `ACCESS_REFUSED`, closed channel)
 fails the future returned by `send`. A RabbitMQ user confined to one prefix
 (`set_permissions ... "^prod:.*" "^prod:.*" "^prod:.*"`) cannot touch another environment.
+
+### NATS
+
+```java
+import fr.traqueur.conduit.nats.NatsConfig;
+import fr.traqueur.conduit.nats.NatsTransport;
+
+// Localhost (default)
+NatsConfig config = NatsConfig.localhost();
+
+// With authentication, and how long a publish waits for the server (default 10 seconds)
+NatsConfig config = NatsConfig.of("nats.example.com", 4222, "lobby", "pass")
+    .withTimeout(Duration.ofSeconds(5));
+
+NatsTransport transport = new NatsTransport(config);
+
+// Or from jnats Options (TLS, NKeys, credentials file, cluster...)
+NatsTransport transport = new NatsTransport(options);
+
+// Or on the application's own connection, which the transport never closes,
+// with every subject prefixed so environments sharing one server do not see each other
+NatsTransport transport = NatsTransport.builder()
+    .connection(applicationConnection)
+    .channelPrefix("prod.")
+    .build();
+```
+
+Subjects are `<prefix><channel>` (broadcast) and `<prefix><channel>.<instanceId>` (unicast).
+NATS Core confirms nothing by itself, so the transport asks: a publish completes on the `PONG`
+of the `PING` that follows it, and fails with `NatsPermissionException` if the server refused the
+subject in between; a unicast is a request that the recipient's transport answers on arrival,
+and the server's "no responders" fails it with `NoRouteException`. With a prefix ending in a dot,
+a user allowed `prod.>` (publish and subscribe) cannot touch another environment; the
+connection opened from a `NatsConfig` keeps its reply inboxes under the prefix (`prod._INBOX.`),
+so it needs no other permission. With your own `Options` or connection, the recipients of a
+unicast must be allowed to publish on your inbox prefix.
 
 ## Advanced Usage
 
@@ -333,20 +378,28 @@ conduit.unregisterPacket(ShopRotationPacket.class);       // removes the type an
 
 Channels are reference-counted, and the default channel is never unsubscribed. A packet of a
 removed type is handled as an unknown type: it is logged once at debug level, and NACKed if it
-asked for an ACK.
+was sent to this instance with an ACK request.
+
+If a channel's subscription fails (the broker is reconnecting), the future of `registerPacket`
+fails; registering the type again retries it. If `start()` fails, the transport is closed again
+and `start()` can be retried.
 
 ### Handler Executor
 
 ```java
 Conduit.builder()
     .transport(transport)
-    .handlerExecutor(mainThreadExecutor) // default: the transport thread
+    .handlerExecutor(mainThreadExecutor) // default: one thread owned by the instance
     .build();
 ```
 
-Every handler runs on that executor; decoding stays on the transport thread. A single-threaded
-executor keeps the order of reception. A refused task drops the packet: it is logged, counted, and
-NACKed if it asked for an ACK.
+Every handler runs on that executor; decoding stays on the transport thread. By default it is a
+single thread owned by the instance and stopped by `shutdown()`: handlers run one at a time, in
+order of reception, with every transport, and a handler may block (even on
+`sendWithAck(...).join()`) without stalling reception. Pass the server's main-thread executor to
+touch the game from handlers. `Runnable::run` runs handlers on the transport thread: fastest, but
+a blocking handler then stalls all reception. A refused task drops the packet: it is logged,
+counted, and NACKed if it was sent to this instance with an ACK request.
 
 ### Signed Envelopes
 
@@ -376,7 +429,25 @@ m.byWire(); // Map<String, Counts>, per registered wire name
 
 `Conduit.builder()...unregistered().build()` creates an instance that is never the default and
 never found by `getInstance(name)`. Use it when several libraries in one JVM each embed Conduit,
-and send with `conduit.send(packet)`.
+and send through the instance (`conduit.send`, `sendTo`, `sendWithAck`). It is the safe choice for a Minecraft plugin: the default
+instance is global to the classloader, so with Conduit shared between plugins, `packet.send()`
+would go through whichever plugin built its instance first, and when that instance shuts down no
+other takes its place.
+
+### Which Method for Which Packet
+
+The instance methods accept exactly what the packet's interface offers, like its default methods:
+
+| Packet interface                  | Method                                                       |
+|-----------------------------------|--------------------------------------------------------------|
+| `Packet`                          | `send(packet)`                                               |
+| `TargetablePacket`                | `sendTo(packet, targetId)`                                   |
+| `AcknowledgeablePacket`           | `sendWithAck(packet, timeoutMs)`                             |
+| `TargetableAcknowledgeablePacket` | `sendWithAck(packet, targetId, timeoutMs)`                   |
+
+A targetable packet is never broadcast, with or without ACK. A wrong `sendTo` or a targeted
+`sendWithAck` on the wrong type does not compile; any other wrong call throws an
+`UnsupportedOperationException` naming the right method.
 
 ### Combined Unicast + Acknowledgment
 
@@ -444,16 +515,8 @@ Conduit conduit = Conduit.builder()
 
 ```java
 conduit.registerHandler(MyPacket.class, (packet, ackCallback) -> {
-    try {
-        // Process packet
-        if (ackCallback != null) {
-            ackCallback.accept(AckResponse.success("id", "Processed"));
-        }
-    } catch (Exception e) {
-        if (ackCallback != null) {
-            ackCallback.accept(AckResponse.failure("id", e.getMessage()));
-        }
-    }
+    process(packet); // a thrown exception is logged, counted, and NACKed if an ACK was asked
+    ackCallback.accept(AckResponse.ok("Processed")); // does nothing if no ACK was asked
     return null;
 });
 ```
@@ -463,7 +526,7 @@ conduit.registerHandler(MyPacket.class, (packet, ackCallback) -> {
 ### Packet Lifecycle
 
 **Sending:**
-1. User calls `conduit.send(packet)` (or `packet.send()`)
+1. User calls `conduit.send(packet)` (or `packet.send()`); it fails once the instance is shut down
 2. Packet serialized (JSON by default), then compressed (if enabled)
 3. `Conduit` wraps it in a `PacketEnvelope`: id, timestamp, sender, channel, target, wire name, and a signature if a signer is set
 4. Envelope published via `Transport`; the returned future completes once it is published
@@ -474,12 +537,13 @@ conduit.registerHandler(MyPacket.class, (packet, ackCallback) -> {
 3. Checks routing, then signature, clock skew and replay (if a verifier is set)
 4. Looks the wire name up, deserializes the payload
 5. Dispatches to the registered `PacketHandler` on the handler executor
-6. Sends the ACK response to the sender's reply channel if required
+6. Sends the ACK response to the sender's reply channel if required (a broadcast only by an instance whose handler ran)
 
 ### Transport Implementations
 
 - **Redis**: Uses Lettuce async client with PubSub. Unicast via `channel:instanceId` pattern.
-- **RabbitMQ**: Uses AMQP client with fanout exchanges (broadcast) and direct exchanges (unicast).
+- **RabbitMQ**: Uses AMQP client with fanout exchanges (broadcast) and direct exchanges (unicast). Publishes with confirms on a thread of its own, so `send` never blocks the caller.
+- **NATS**: Uses jnats with one dispatcher. Publishes and confirms (`PING`/`PONG`, permission violations) on a thread of its own; a unicast is a request answered with a delivery receipt.
 - **In-memory** (`InMemoryBus`, in `conduit-core`): the same semantics in-process, for tests.
 
 ACKs travel back on one reply channel per instance (`<defaultChannel>:ack`, unicast to the
@@ -502,7 +566,9 @@ No Docker needed: an `InMemoryBus` connects instances in-process, with the seman
 ```java
 InMemoryBus bus = new InMemoryBus();                 // synchronous: delivered before send returns
 Conduit a = Conduit.builder().transport(bus.transport()).instanceId("a").unregistered().build();
-Conduit b = Conduit.builder().transport(bus.transport()).instanceId("b").unregistered().build();
+Conduit b = Conduit.builder().transport(bus.transport()).instanceId("b")
+        .handlerExecutor(Runnable::run)              // handlers on the delivering thread too
+        .unregistered().build();
 // register, start, then:
 a.send(new ChatMessagePacket(id, "hi"));             // b's handler has already run here
 
@@ -521,13 +587,14 @@ transport; a transport module only provides `newTransport()`.
 - **Serialization**: JSON is convenient but consider binary formats for high-throughput scenarios
 - **Channel Count**: Limit custom channels to avoid resource overhead
 - **ACK Usage**: Only use acknowledgments when delivery confirmation is required
-- **Connection Pooling**: Both Redis and RabbitMQ transports handle connection pooling internally
+- **Connections**: Every transport opens few connections (Redis two, RabbitMQ and NATS one) and shares them
 
 ## Requirements
 
 - Java 21 or higher
 - Redis 6+ (for Redis transport)
 - RabbitMQ 3.8+ (for RabbitMQ transport)
+- NATS Server 2.2+ (for NATS transport: "no responders")
 
 ## Building from Source
 

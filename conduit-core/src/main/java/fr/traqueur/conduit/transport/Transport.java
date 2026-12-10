@@ -11,8 +11,19 @@ import java.util.function.BiConsumer;
  * <p>Every channel name given to a transport is logical; a transport that supports a
  * {@linkplain #channelPrefix() prefix} applies it to every physical name, in both directions.</p>
  *
- * <p>Handlers passed to {@code subscribe*} are called on the transport's own thread; a transport
- * must catch whatever a handler throws so it never breaks its delivery loop.</p>
+ * <p>Threads. Handlers passed to {@code subscribe*} are called on the transport's own delivery
+ * threads, which may differ per subscription and run concurrently (Redis delivers everything on
+ * one I/O thread, NATS on one dispatcher thread, RabbitMQ one channel per subscription on a
+ * pool): a handler must be
+ * thread-safe and return quickly. {@link fr.traqueur.conduit.core.Conduit} only decodes there,
+ * and hands handlers to its own executor. A transport must catch whatever a handler throws so it
+ * never breaks its delivery loop, and must never block the caller of {@code broadcast} or
+ * {@code sendTo} on network I/O: those are called from application threads, such as a game
+ * server's main thread.</p>
+ *
+ * <p>Lifecycle. After {@link #close()}, {@link #isConnected()} is false and publishing fails,
+ * even on a client or connection the application provided; {@link #connect()} may be called
+ * again.</p>
  *
  * @author Traqueur
  */
@@ -41,7 +52,8 @@ public interface Transport extends AutoCloseable {
      * @param channel  the logical channel
      * @param targetId the target instance id
      * @param data     the bytes
-     * @return a future, as for {@link #broadcast}
+     * @return a future, as for {@link #broadcast}; it also fails with a {@link NoRouteException}
+     *         when no instance is subscribed under {@code targetId}
      */
     CompletableFuture<Void> sendTo(String channel, String targetId, byte[] data);
 

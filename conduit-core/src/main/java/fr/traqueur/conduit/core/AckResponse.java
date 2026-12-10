@@ -3,13 +3,15 @@ package fr.traqueur.conduit.core;
 import java.time.Instant;
 
 /**
- * Represents an acknowledgment response for a packet transmission.
- * Contains information about whether the packet was successfully processed,
- * along with optional messages and timestamp.
+ * An acknowledgment: whether the receiver processed the packet, with an optional message.
  *
- * @param packetId the unique identifier of the acknowledged packet
- * @param success whether the packet was processed successfully
- * @param message optional message providing additional information
+ * <p>A handler builds one with {@link #ok()}, {@link #ok(String)} or {@link #fail(String)} and
+ * passes it to its ACK callback. Conduit fills in which request it answers: {@link #packetId()}
+ * is only meaningful on the response the sender receives.</p>
+ *
+ * @param packetId  on a received response, the id of the request it answers; ignored when sending
+ * @param success   whether the packet was processed successfully
+ * @param message   optional message providing additional information
  * @param timestamp when the acknowledgment was created
  *
  * @author Traqueur
@@ -17,45 +19,31 @@ import java.time.Instant;
 public record AckResponse(String packetId, boolean success, String message, Instant timestamp) {
 
     /**
-     * Creates a successful acknowledgment response without a message.
+     * A success without a message.
      *
-     * @param packetId the packet identifier
-     * @return a success AckResponse
+     * @return a success response
      */
-    public static AckResponse success(String packetId) {
-        return new AckResponse(packetId, true, null, Instant.now());
+    public static AckResponse ok() {
+        return new AckResponse(null, true, null, Instant.now());
     }
 
     /**
-     * Creates a successful acknowledgment response with a message.
+     * A success with a message.
      *
-     * @param packetId the packet identifier
-     * @param message additional success message
-     * @return a success AckResponse
+     * @param message the message
+     * @return a success response
      */
-    public static AckResponse success(String packetId, String message) {
-        return new AckResponse(packetId, true, message, Instant.now());
+    public static AckResponse ok(String message) {
+        return new AckResponse(null, true, message, Instant.now());
     }
 
     /**
-     * Creates a failure acknowledgment response.
+     * A failure.
      *
-     * @param packetId the packet identifier
-     * @param message error or failure message
-     * @return a failure AckResponse
+     * @param message why it failed
+     * @return a failure response
      */
-    public static AckResponse failure(String packetId, String message) {
-        return new AckResponse(packetId, false, message, Instant.now());
+    public static AckResponse fail(String message) {
+        return new AckResponse(null, false, message, Instant.now());
     }
-
-    /**
-     * Creates an error acknowledgment response with unknown packet ID.
-     *
-     * @param message error message
-     * @return an error AckResponse
-     */
-    public static AckResponse error(String message) {
-        return failure("unknown", message);
-    }
-
 }

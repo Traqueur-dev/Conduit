@@ -5,7 +5,7 @@ plugins {
 
 allprojects {
     group = "fr.traqueur.conduit"
-    version = "2.0.0"
+    version = "3.0.0"
 
     extra.set("classifier", System.getProperty("archive.classifier"))
     extra.set("sha", System.getProperty("github.sha"))
@@ -92,4 +92,20 @@ tasks.register("publishAll") {
     subprojects.forEach {
         dependsOn(it.tasks.publish)
     }
+}
+// examples/ is documentation: compiled by every `check`, so that it cannot drift from the API.
+sourceSets {
+    create("examples") {
+        java.srcDir("examples")
+    }
+}
+
+dependencies {
+    "examplesImplementation"(project(":conduit-redis"))
+    "examplesImplementation"(project(":conduit-rabbitmq"))
+    "examplesImplementation"(project(":conduit-nats"))
+}
+
+tasks.named("check") {
+    dependsOn("compileExamplesJava")
 }

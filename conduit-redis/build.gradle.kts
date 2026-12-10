@@ -5,5 +5,5 @@ dependencies {
 
     testImplementation(project(path = ":conduit-core", configuration = "testArtifacts"))
     testImplementation("org.testcontainers:testcontainers:2.0.2")
-    testImplementation("org.testcontainers:junit-jupiter:1.21.3")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter:2.0.2")
 }

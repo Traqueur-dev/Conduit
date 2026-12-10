@@ -13,15 +13,16 @@ dependencies {
         api("fr.traqueur.conduit:conduit-core:${rootProject.version}")
         api("fr.traqueur.conduit:conduit-redis:${rootProject.version}")
         api("fr.traqueur.conduit:conduit-rabbitmq:${rootProject.version}")
+        api("fr.traqueur.conduit:conduit-nats:${rootProject.version}")
 
         // Core dependencies
         api("com.google.code.gson:gson:2.13.2")
         api("org.slf4j:slf4j-api:2.0.17")
-        api("org.apache.commons:commons-compress:1.28.0")
 
         // Transport dependencies
         api("io.lettuce:lettuce-core:7.8.0.RELEASE")
         api("com.rabbitmq:amqp-client:5.28.0")
+        api("io.nats:jnats:2.27.0")
     }
 }
 

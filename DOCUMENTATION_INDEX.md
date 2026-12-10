@@ -23,7 +23,7 @@ Complete documentation for the Conduit messaging library.
    - Troubleshooting guide
 
 4. **[CHANGELOG.md](CHANGELOG.md)**
-   - What changed in each version, and how to migrate from 1.3.0 to 2.0.0
+   - What changed in each version, and how to migrate from 1.3.0 to 2.0.0, and from 2.0.0 to 3.0.0
 
 5. **[docs/ENVELOPE.md](docs/ENVELOPE.md)**
    - Exact wire format (version 2), routing, signature and verification order

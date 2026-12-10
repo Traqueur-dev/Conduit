@@ -29,17 +29,6 @@ public record RabbitMQConfig(
     }
 
     /**
-     * Creates a RabbitMQ config with custom host and port.
-     *
-     * @param host the RabbitMQ server host
-     * @param port the RabbitMQ server port
-     * @return a RabbitMQ configuration with default credentials
-     */
-    public static RabbitMQConfig of(String host, int port) {
-        return new RabbitMQConfig(host, port, "guest", "guest", "/");
-    }
-
-    /**
      * Creates a RabbitMQ config with authentication.
      *
      * @param host the RabbitMQ server host

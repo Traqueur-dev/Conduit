@@ -68,7 +68,9 @@ with no per-request subscription.
    - `keyId + packetId` must not have been accepted in the last `maxClockSkew`. That time window
      is exactly how long a replay would still pass the timestamp check.
 5. **Type.** An unknown `wireName` is counted, logged once at `debug`, and NACKed if it asked
-   for an ACK.
+   for an ACK and was sent to this instance (`target` set). An instance never NACKs a broadcast
+   it cannot handle (unknown type, no handler, undecodable payload): the first answer to a
+   broadcast wins, and it must come from an instance whose handler ran.
 
 A refused envelope is never handed to a handler and never answered. It is counted in
 `metrics().refused()` and logged with its reason at most once per minute per sender. A refused

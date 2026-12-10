@@ -37,14 +37,14 @@ public class AcknowledgmentExample {
 
                 // Send success acknowledgment
                 if (ackCallback != null) {
-                    AckResponse ack = AckResponse.success(packet.taskId(), taskResult);
+                    AckResponse ack = AckResponse.ok(taskResult);
                     ackCallback.accept(ack);
                 }
 
             } catch (Exception e) {
                 // Send failure acknowledgment
                 if (ackCallback != null) {
-                    AckResponse ack = AckResponse.failure(packet.taskId(), e.getMessage());
+                    AckResponse ack = AckResponse.fail(e.getMessage());
                     ackCallback.accept(ack);
                 }
             }

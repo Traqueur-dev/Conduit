@@ -88,14 +88,6 @@ public class PacketRegistry {
     }
 
     /**
-     * @param channel a channel
-     * @return whether at least one registered type uses it
-     */
-    public boolean isChannelUsed(String channel) {
-        return byClass.values().stream().anyMatch(r -> r.channel().equals(channel));
-    }
-
-    /**
      * A registered type.
      *
      * @param wireName    the wire name

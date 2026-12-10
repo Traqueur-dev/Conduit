@@ -33,12 +33,18 @@ class InMemoryConduitIntegrationTest extends BaseConduitIntegrationTest {
         return Duration.ZERO; // Synchronous: whatever was going to arrive already has.
     }
 
+    /** Handlers on the delivering thread too, so that everything has happened when send returns. */
+    @Override
+    protected Conduit.ConduitBuilder builder(String instanceId, String channelPrefix) throws Exception {
+        return super.builder(instanceId, channelPrefix).handlerExecutor(Runnable::run);
+    }
+
     @Test
     @DisplayName("Synchronous: the handler has run, and the ACK is in, when send returns")
     void synchronousDelivery() {
         AtomicInteger got = new AtomicInteger();
         conduit2.registerHandler(ChatMessagePacket.class, (packet, ack) -> { got.incrementAndGet(); return null; });
-        conduit2.registerHandler(ConfigReloadPacket.class, (packet, ack) -> { ack.accept(AckResponse.success("x")); return null; });
+        conduit2.registerHandler(ConfigReloadPacket.class, (packet, ack) -> { ack.accept(AckResponse.ok()); return null; });
 
         CompletableFuture<Void> sent = conduit1.send(new ChatMessagePacket(UUID.randomUUID(), "now"));
         CompletableFuture<AckResponse> acked = conduit1.sendWithAck(new ConfigReloadPacket("now"), 1000);
@@ -87,7 +93,7 @@ class InMemoryConduitIntegrationTest extends BaseConduitIntegrationTest {
         AtomicInteger got = new AtomicInteger();
         conduit2.registerHandler(ConfigReloadPacket.class, (packet, ack) -> {
             got.incrementAndGet();
-            ack.accept(AckResponse.success("x"));
+            ack.accept(AckResponse.ok());
             return null;
         });
 

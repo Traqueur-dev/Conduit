@@ -148,6 +148,12 @@ public final class InMemoryBus implements AutoCloseable {
         subscriptions.values().forEach(subs -> subs.removeIf(s -> s.owner == owner));
     }
 
+    /** Whether a connected transport is subscribed to that physical channel right now. */
+    boolean hasSubscriber(String physical) {
+        List<Subscription> subs = subscriptions.get(physical);
+        return subs != null && subs.stream().anyMatch(s -> s.owner.connected);
+    }
+
     void publish(String physical, byte[] data) {
         if (consume(dropNext)) {
             LOGGER.debug("Dropped message on {} (dropNext)", physical);
