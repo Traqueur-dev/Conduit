@@ -490,17 +490,17 @@ import fr.traqueur.conduit.serialization.Serializer;
 
 public class CustomSerializer implements Serializer {
     @Override
-    public byte[] serialize(Packet packet) throws Exception {
+    public byte[] serialize(Packet packet) throws IOException {
         // Custom serialization logic
     }
 
     @Override
-    public <T extends Packet> T deserialize(byte[] data, Class<T> packetClass) throws Exception {
+    public <T extends Packet> T deserialize(byte[] data, Class<T> packetClass) throws IOException {
         // Custom deserialization logic
     }
 
     @Override
-    public String getType() {
+    public String type() {
         return "custom";
     }
 }

@@ -39,7 +39,7 @@ class ForwardingTransport implements Transport {
     @Override public CompletableFuture<Void> unsubscribeUnicast(String channel, String instanceId) { return delegate.unsubscribeUnicast(channel, instanceId); }
     @Override public boolean isConnected() { return delegate.isConnected(); }
     @Override public String channelPrefix() { return delegate.channelPrefix(); }
-    @Override public String getType() { return "forwarding:" + delegate.getType(); }
+    @Override public String type() { return "forwarding:" + delegate.type(); }
     @Override public void close() throws Exception {
         if (!keepDeliveringAfterClose) {
             delegate.close();

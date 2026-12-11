@@ -41,19 +41,19 @@ public class JsonSerializer implements Serializer {
     }
     
     @Override
-    public byte[] serialize(Packet packet) throws Exception {
+    public byte[] serialize(Packet packet) {
         String json = gson.toJson(packet, packet.getClass());
         return json.getBytes(StandardCharsets.UTF_8);
     }
     
     @Override
-    public <T extends Packet> T deserialize(byte[] data, Class<T> packetClass) throws Exception {
+    public <T extends Packet> T deserialize(byte[] data, Class<T> packetClass) {
         String json = new String(data, StandardCharsets.UTF_8);
         return gson.fromJson(json, packetClass);
     }
     
     @Override
-    public String getType() {
+    public String type() {
         return "json";
     }
 }

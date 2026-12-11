@@ -140,7 +140,7 @@ public class Conduit {
         this.clock = b.clock;
 
         LOGGER.info("Conduit initialized with transport: {}, serializer: {}, compressor: {}, signed: {}, verified: {}",
-                transport.getType(), serializer.getType(), compressor.getType(), signer != null, verifier != null);
+                transport.type(), serializer.type(), compressor.type(), signer != null, verifier != null);
     }
 
     /**
@@ -411,7 +411,7 @@ public class Conduit {
                 throw new IllegalStateException("Conduit " + instanceId + " is shut down");
             }
             if (!transport.isConnected()) {
-                throw new IllegalStateException("Transport " + transport.getType() + " is not connected");
+                throw new IllegalStateException("Transport " + transport.type() + " is not connected");
             }
             byte[] data = wrapPacket(packet, registration, targetId,
                     packetId != null ? packetId : UUID.randomUUID().toString(),
@@ -550,7 +550,7 @@ public class Conduit {
         try {
             transport.close();
         } catch (Exception e) {
-            LOGGER.error("Error while closing transport {}", transport.getType(), e);
+            LOGGER.error("Error while closing transport {}", transport.type(), e);
         }
         if (ownedHandlerExecutor != null) {
             ownedHandlerExecutor.shutdown();

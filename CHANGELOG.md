@@ -10,6 +10,11 @@
   overloads. A zero or negative timeout throws an `IllegalArgumentException` before anything is
   sent.
 - **`Conduit.ConduitBuilder` is renamed `Conduit.Builder`.** `Conduit.builder()` is unchanged.
+- **`getType()` is renamed `type()`** on `Transport`, `Serializer` and `Compressor`, like the
+  other accessors of the API (`instanceId()`, `metrics()`). A custom transport, serializer or
+  compressor must rename its method.
+- **`Serializer` and `Compressor` declare `throws IOException`** instead of `throws Exception`.
+  `JsonSerializer` declares no checked exception. A failure may still be thrown unchecked.
 - **The envelope codec and the registries are internal.** `PacketEnvelope` (its factories,
   `encode`, `decode`, `MalformedEnvelopeException`), `PacketRegistry` and `HandlerRegistry` move
   to `fr.traqueur.conduit.internal`, which is not part of the API and not in the Javadoc.

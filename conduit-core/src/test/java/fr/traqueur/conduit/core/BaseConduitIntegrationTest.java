@@ -565,7 +565,7 @@ public abstract class BaseConduitIntegrationTest {
         Conduit broken = started(builder("broken").serializer(new fr.traqueur.conduit.serialization.Serializer() {
             @Override public byte[] serialize(Packet packet) { throw new IllegalStateException("cannot serialize"); }
             @Override public <T extends Packet> T deserialize(byte[] data, Class<T> c) { throw new IllegalStateException(); }
-            @Override public String getType() { return "broken"; }
+            @Override public String type() { return "broken"; }
         }));
         assertThatThrownBy(() -> broken.send(new ChatMessagePacket(UUID.randomUUID(), "x")).get(5, TimeUnit.SECONDS))
                 .hasCauseInstanceOf(IllegalStateException.class)

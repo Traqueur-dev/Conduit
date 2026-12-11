@@ -115,7 +115,7 @@ public interface Transport extends AutoCloseable {
      *
      * @return transport type (e.g. "redis", "rabbitmq", "memory")
      */
-    String getType();
+    String type();
 
     @Override
     void close() throws Exception;

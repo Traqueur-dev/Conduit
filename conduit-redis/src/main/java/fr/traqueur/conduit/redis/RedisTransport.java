@@ -231,7 +231,7 @@ public class RedisTransport implements Transport {
     }
 
     @Override
-    public String getType() {
+    public String type() {
         return "redis";
     }
 

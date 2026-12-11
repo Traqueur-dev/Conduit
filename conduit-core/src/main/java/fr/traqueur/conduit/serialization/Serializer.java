@@ -2,8 +2,13 @@ package fr.traqueur.conduit.serialization;
 
 import fr.traqueur.conduit.packet.Packet;
 
+import java.io.IOException;
+
 /**
  * Abstraction for packet serialization strategies (JSON, Binary, etc.).
+ *
+ * <p>A failure may also be thrown as an unchecked exception: Conduit handles both the same
+ * way (a failed send, or a refused packet on reception).</p>
  *
  * @author Traqueur
  */
@@ -14,9 +19,9 @@ public interface Serializer {
      * 
      * @param packet the packet to serialize
      * @return serialized data
-     * @throws Exception if serialization fails
+     * @throws IOException if serialization fails
      */
-    byte[] serialize(Packet packet) throws Exception;
+    byte[] serialize(Packet packet) throws IOException;
     
     /**
      * Deserializes bytes to a packet.
@@ -25,14 +30,14 @@ public interface Serializer {
      * @param packetClass the target packet class
      * @param <T> the packet type
      * @return the deserialized packet
-     * @throws Exception if deserialization fails
+     * @throws IOException if deserialization fails
      */
-    <T extends Packet> T deserialize(byte[] data, Class<T> packetClass) throws Exception;
+    <T extends Packet> T deserialize(byte[] data, Class<T> packetClass) throws IOException;
     
     /**
      * Gets the serializer type identifier.
      * 
      * @return serializer type (e.g., "json", "binary")
      */
-    String getType();
+    String type();
 }

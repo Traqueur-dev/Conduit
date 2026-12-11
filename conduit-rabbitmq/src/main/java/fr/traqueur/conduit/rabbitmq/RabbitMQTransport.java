@@ -217,7 +217,7 @@ public class RabbitMQTransport implements Transport {
     }
 
     @Override
-    public String getType() {
+    public String type() {
         return "rabbitmq";
     }
 
