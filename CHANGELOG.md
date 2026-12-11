@@ -78,8 +78,13 @@
 - The MIT license is now in a `LICENSE` file (the README already announced it, but the repository
   had no license text).
 - `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct, and issue and pull request templates.
-- Every jar declares an `Automatic-Module-Name`: `fr.traqueur.conduit`, `fr.traqueur.conduit.redis`,
-  `fr.traqueur.conduit.rabbitmq`, `fr.traqueur.conduit.nats`, after its packages.
+- **Every jar is a Java module** (`module-info`): `fr.traqueur.conduit`, `fr.traqueur.conduit.redis`,
+  `fr.traqueur.conduit.rabbitmq`, `fr.traqueur.conduit.nats`. `fr.traqueur.conduit.internal` is
+  not exported. A transport module requires the core and its client library transitively, and
+  `fr.traqueur.conduit.redis` also requires the Netty modules Lettuce needs, which a modular
+  application would otherwise not load (`NoClassDefFoundError: io/netty/resolver/dns/DnsCnameCache`
+  at connection). An application module opens its packet packages to `com.google.gson`. The build
+  runs such an application on the module path against Redis, RabbitMQ and NATS.
 - Complete POMs (description, license, developer, SCM, issue tracker) and signed artifacts, as
   Maven Central requires.
 - `JsonSerializer` supports the `java.time` types (`Instant`, `Duration`, `LocalDate`,

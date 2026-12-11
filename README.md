@@ -78,6 +78,25 @@ dependencies {
 
 **Note:** The `conduit-core` module is automatically included as a transitive dependency when you add a transport module.
 
+#### Java modules
+
+Every jar is a Java module: `fr.traqueur.conduit` (core), `fr.traqueur.conduit.redis`,
+`fr.traqueur.conduit.rabbitmq` and `fr.traqueur.conduit.nats`. A transport module brings the core
+and its client library with it. Gson builds your packets and replies by reflection, so open their
+package to it:
+
+```java
+module com.example.lobby {
+    requires fr.traqueur.conduit.redis;
+
+    opens com.example.lobby.packets to com.google.gson;
+}
+```
+
+Without it, sending fails with "Failed making method 'com.example.lobby.packets.Chat#player()'
+accessible" (Gson then explains the fix). Records in an exported package also work without
+`opens`; a class with private fields needs it. On the class path, nothing is needed.
+
 ### Basic Usage
 
 #### 1. Define Your Packets
