@@ -1,79 +1,82 @@
 package examples.advanced;
 
+import examples.support.Brokers;
+import examples.support.Check;
 import fr.traqueur.conduit.compression.GzipCompressor;
-import fr.traqueur.conduit.compression.NoOpCompressor;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.packet.Packet;
-import fr.traqueur.conduit.redis.RedisConfig;
 import fr.traqueur.conduit.redis.RedisTransport;
 
+import java.util.List;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.stream.IntStream;
+
 /**
- * Compression example.
- * Demonstrates the difference between compressed and uncompressed message transfer.
+ * Compression: with a GzipCompressor, the envelope carries the payload gzipped. Every instance of
+ * a network must use the same compressor.
+ *
+ * <p>maxEnvelopeBytes caps the encoded envelope, compression included: here a 4 KiB cap refuses
+ * the list uncompressed, and lets it through gzipped.</p>
  */
 public class CompressionExample {
 
-    public record LargeDataPacket(String data) implements Packet {}
+    public record PlayerListPacket(List<String> players) implements Packet {}
+
+    private static final int MAX_ENVELOPE_BYTES = 4 * 1024;
 
     public static void main(String[] args) throws Exception {
-        System.out.println("Compression Example\n");
+        PlayerListPacket packet = new PlayerListPacket(IntStream.range(0, 500)
+                .mapToObj(i -> "player-" + i + "@lobby-" + (i % 4))
+                .toList());
 
-        // Create large payload (10KB of data)
-        String largePayload = "A".repeat(10000);
+        // Without compression, the encoded packet is over the cap: the send fails, nothing is published
+        Conduit plain = setupConduit("plain", false);
+        try {
+            plain.registerPacket(PlayerListPacket.class);
+            plain.start();
+            plain.send(packet).join();
+            throw new IllegalStateException("Expected the uncompressed packet to be refused");
+        } catch (CompletionException e) {
+            System.out.println("Uncompressed: " + e.getCause().getMessage());
+            Check.that(e.getCause() instanceof IllegalArgumentException, "an IllegalArgumentException, got " + e.getCause());
+        } finally {
+            plain.shutdown();
+        }
 
-        // Test without compression
-        System.out.println("=== Without Compression ===");
-        testTransfer(false, largePayload);
+        // Gzipped, it fits, and arrives intact
+        Conduit sender = setupConduit("sender", true);
+        Conduit receiver = setupConduit("receiver", true);
+        try {
+            sender.registerPacket(PlayerListPacket.class);
+            receiver.registerPacket(PlayerListPacket.class);
 
-        Thread.sleep(2000);
+            CountDownLatch received = new CountDownLatch(1);
+            receiver.registerHandler(PlayerListPacket.class, p -> {
+                System.out.println("Gzipped: received " + p.players().size() + " players");
+                Check.that(p.equals(packet), "the list sent");
+                received.countDown();
+            });
 
-        // Test with compression
-        System.out.println("\n=== With Gzip Compression ===");
-        testTransfer(true, largePayload);
+            sender.start();
+            receiver.start();
 
-        System.out.println("\nConclusion:");
-        System.out.println("- Compression reduces network bandwidth for large payloads");
-        System.out.println("- Use compression for payloads > 1KB");
-        System.out.println("- Trade-off: CPU time for network bandwidth");
+            sender.send(packet).join();
+            Check.await(received, "the gzipped list");
+        } finally {
+            sender.shutdown();
+            receiver.shutdown();
+        }
     }
 
-    private static void testTransfer(boolean useCompression, String payload) throws Exception {
-        Conduit sender = setupConduit("sender", useCompression);
-        Conduit receiver = setupConduit("receiver", useCompression);
-
-        sender.registerPacket(LargeDataPacket.class);
-        receiver.registerPacket(LargeDataPacket.class);
-
-        receiver.registerHandler(LargeDataPacket.class, packet -> {
-            System.out.println("Received payload of length: " + packet.data().length());
-        });
-
-        sender.start();
-        receiver.start();
-
-        Thread.sleep(2000);
-
-        // Measure transfer time
-        long startTime = System.currentTimeMillis();
-        new LargeDataPacket(payload).send();
-        Thread.sleep(1000);
-        long duration = System.currentTimeMillis() - startTime;
-
-        System.out.println("Transfer completed in " + duration + "ms");
-        System.out.println("Payload size: " + payload.length() + " bytes");
-
-        sender.shutdown();
-        receiver.shutdown();
-    }
-
-    private static Conduit setupConduit(String instanceId, boolean useCompression) {
-        RedisConfig config = RedisConfig.localhost();
-        RedisTransport transport = new RedisTransport(config);
-
-        return Conduit.builder()
-                .transport(transport)
+    private static Conduit setupConduit(String instanceId, boolean gzip) {
+        Conduit.Builder builder = Conduit.builder()
+                .transport(new RedisTransport(Brokers.redis()))
                 .instanceId(instanceId)
-                .compressor(useCompression ? new GzipCompressor() : new NoOpCompressor())
-                .build();
+                .maxEnvelopeBytes(MAX_ENVELOPE_BYTES);
+        if (gzip) {
+            builder.compressor(new GzipCompressor());
+        }
+        return builder.build();
     }
 }

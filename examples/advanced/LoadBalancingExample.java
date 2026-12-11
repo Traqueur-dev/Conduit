@@ -1,110 +1,68 @@
 package examples.advanced;
 
+import examples.support.Brokers;
+import examples.support.Check;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
-import fr.traqueur.conduit.redis.RedisConfig;
 import fr.traqueur.conduit.redis.RedisTransport;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Load balancing example.
- * Demonstrates distributing work across multiple worker instances.
+ * Spreading work: the coordinator picks a worker for each task (round-robin here) and sends it
+ * there with sendWithAck(packet, workerId, timeout); the worker's reply is the task's result.
+ *
+ * <p>The workers handle their tasks in parallel: each instance runs its handlers on its own thread.</p>
  */
 public class LoadBalancingExample {
 
+    // Sent to one worker, which replies with a String
     public record WorkTaskPacket(int taskId, String workload) implements TargetableAcknowledgeablePacket<String> {}
 
-    private static final AtomicInteger taskCounter = new AtomicInteger(0);
-
     public static void main(String[] args) throws Exception {
-        System.out.println("Load Balancing Example\n");
-
-        // Create coordinator
-        Conduit coordinator = setupConduit("coordinator");
-
-        // Create 3 worker instances
-        List<Conduit> workers = new ArrayList<>();
         List<String> workerIds = List.of("worker-1", "worker-2", "worker-3");
-
-        for (String workerId : workerIds) {
-            Conduit worker = setupConduit(workerId);
-            workers.add(worker);
-
-            // Register packet and handler
-            worker.registerPacket(WorkTaskPacket.class);
-            worker.registerHandler(WorkTaskPacket.class, (packet, reply) -> {
-                try {
-                    // Simulate work processing
-                    System.out.println(workerId + " processing task " + packet.taskId());
-                    Thread.sleep(500 + new Random().nextInt(1000));
-
-                    reply.ok("Task " + packet.taskId() + " completed by " + workerId);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    reply.fail("worker interrupted");
-                }
-            });
-
-            worker.start();
-        }
-
-        // Setup coordinator
-        coordinator.registerPacket(WorkTaskPacket.class);
-        coordinator.start();
-
-        Thread.sleep(2000);
-
-        // Distribute 10 tasks across workers using round-robin
-        System.out.println("Distributing 10 tasks across " + workers.size() + " workers...\n");
-
-        List<CompletableFuture<String>> futures = new ArrayList<>();
-
-        for (int i = 0; i < 10; i++) {
-            int taskId = taskCounter.incrementAndGet();
-            String targetWorker = workerIds.get(i % workerIds.size());
-
-            System.out.println("Assigning task " + taskId + " to " + targetWorker);
-
-            WorkTaskPacket task = new WorkTaskPacket(taskId, "Sample workload " + taskId);
-            CompletableFuture<String> future = task.sendWithAck(targetWorker, Duration.ofSeconds(10));
-
-            futures.add(future);
-        }
-
-        // Wait for all tasks to complete
-        System.out.println("\nWaiting for all tasks to complete...\n");
-
-        // Print results
-        int successCount = 0;
-        for (CompletableFuture<String> future : futures) {
-            try {
-                System.out.println("✓ " + future.join());
-                successCount++;
-            } catch (CompletionException e) {
-                System.out.println("✗ Failed: " + e.getCause().getMessage());
+        List<Conduit> instances = new ArrayList<>();
+        try {
+            for (String workerId : workerIds) {
+                Conduit worker = setupConduit(workerId);
+                instances.add(worker);
+                worker.registerPacket(WorkTaskPacket.class);
+                worker.registerHandler(WorkTaskPacket.class, (task, reply) -> {
+                    System.out.println(workerId + " processing task " + task.taskId());
+                    reply.ok("task " + task.taskId() + " done by " + workerId);
+                });
+                worker.start();
             }
+
+            Conduit coordinator = setupConduit("coordinator");
+            instances.add(coordinator);
+            coordinator.registerPacket(WorkTaskPacket.class);
+            coordinator.start();
+
+            List<CompletableFuture<String>> results = new ArrayList<>();
+            for (int taskId = 1; taskId <= 9; taskId++) {
+                String worker = workerIds.get(taskId % workerIds.size());
+                results.add(coordinator.sendWithAck(new WorkTaskPacket(taskId, "workload " + taskId), worker, Duration.ofSeconds(10)));
+            }
+
+            for (int i = 0; i < results.size(); i++) {
+                int taskId = i + 1;
+                String result = results.get(i).join();
+                System.out.println("✓ " + result);
+                String expected = "task " + taskId + " done by " + workerIds.get(taskId % workerIds.size());
+                Check.that(result.equals(expected), expected + ", got " + result);
+            }
+        } finally {
+            instances.forEach(Conduit::shutdown);
         }
-
-        System.out.println("\nCompleted " + successCount + "/" + futures.size() + " tasks successfully");
-
-        // Cleanup
-        coordinator.shutdown();
-        workers.forEach(Conduit::shutdown);
     }
 
     private static Conduit setupConduit(String instanceId) {
-        RedisConfig config = RedisConfig.localhost();
-        RedisTransport transport = new RedisTransport(config);
-
         return Conduit.builder()
-                .transport(transport)
+                .transport(new RedisTransport(Brokers.redis()))
                 .instanceId(instanceId)
                 .build();
     }

@@ -23,6 +23,9 @@ https://github.com/user-attachments/assets/cc4a9b60-3f68-450d-a652-8db21d36e49f
 
 ## Quick Start
 
+Two instances talking in a few minutes, the examples, and what to check when a packet does not
+arrive: [Getting started](docs/GETTING_STARTED.md).
+
 ### Installation
 
 #### Recommended: using the BOM

@@ -18,7 +18,7 @@ Security issues are the exception: do not open a public issue, follow [SECURITY.
   The core and in-memory tests need no Docker.
 
 ```bash
-./gradlew build                  # compile, test every module, compile the examples
+./gradlew build                  # compile, test every module, run the examples against Docker brokers
 ./gradlew :conduit-core:test     # core and in-memory tests only, no Docker
 ./gradlew :conduit-redis:test    # likewise :conduit-rabbitmq:test, :conduit-nats:test
 ./gradlew javadoc
