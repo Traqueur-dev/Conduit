@@ -69,6 +69,9 @@
   `HANDLER_FAILED` or `CANNOT_DECODE`, without the exception's message; the cause is still
   logged by the receiver. A handler that wants to send a reason back refuses with
   `reply.fail(reason)`.
+- **`JsonSerializer` writes a slightly different JSON.** Null fields are written (`"clan":null`)
+  instead of omitted, `byte[]` is a Base64 string instead of an array of numbers, and an integral
+  number read into an `Object` (in a `Map<String, Object>`) is a `Long` instead of a `Double`.
 
 ### Added
 
@@ -79,6 +82,15 @@
   `fr.traqueur.conduit.rabbitmq`, `fr.traqueur.conduit.nats`, after its packages.
 - Complete POMs (description, license, developer, SCM, issue tracker) and signed artifacts, as
   Maven Central requires.
+- `JsonSerializer` supports the `java.time` types (`Instant`, `Duration`, `LocalDate`,
+  `ZonedDateTime`, `ZoneId`... as ISO-8601 text), `Optional` (its value, or `null` when empty) and
+  `byte[]` (Base64). On Java 21, Gson alone failed on `Instant` and `Optional` ("Failed making field
+  'java.time.Instant#seconds' accessible").
+- `JsonSerializer.registerTypeAdapterFactory`, for generic types and class hierarchies.
+  `registerTypeAdapter` and `registerTypeAdapterFactory` can be called from any thread while the
+  conduit runs, and an adapter registered this way replaces the built-in one for its type.
+- [docs/SERIALIZATION.md](docs/SERIALIZATION.md): supported types, custom adapters,
+  polymorphism, evolving a packet across versions, and another serializer (Jackson).
 
 ### Changed
 
