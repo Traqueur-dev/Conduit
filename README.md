@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/cc4a9b60-3f68-450d-a652-8db21d36e49f
   - Acknowledgment support for reliable delivery
 - **Type-Safe Packets**: Record-based packet definitions with compile-time safety
 - **Custom Channels**: Route different packet types to different channels
-- **Pluggable Serialization**: JSON serialization with support for custom serializers
+- **Pluggable Serialization**: JSON out of the box (records, `java.time`, `Optional`), custom adapters or your own serializer
 - **Optional Compression**: Built-in Gzip compression support
 - **Zero Configuration**: Sensible defaults with builder pattern for customization
 - **Test-Friendly**: Comprehensive test utilities and patterns
@@ -490,33 +490,24 @@ Conduit server2 = Conduit.builder()
 // Both can communicate bidirectionally
 ```
 
-### Custom Serialization
+### Serialization
+
+Packets and replies are JSON by default (Gson). Records, collections, `java.time` types,
+`Optional` and `byte[]` work out of the box; adapters for your own types can be registered at any
+time:
 
 ```java
-import fr.traqueur.conduit.serialization.Serializer;
-
-public class CustomSerializer implements Serializer {
-    @Override
-    public byte[] serialize(Packet packet) throws IOException {
-        // Custom serialization logic
-    }
-
-    @Override
-    public <T extends Packet> T deserialize(byte[] data, Class<T> packetClass) throws IOException {
-        // Custom deserialization logic
-    }
-
-    @Override
-    public String type() {
-        return "custom";
-    }
-}
+JsonSerializer json = new JsonSerializer();
+json.registerTypeAdapter(BlockPos.class, blockPosAdapter);
 
 Conduit conduit = Conduit.builder()
     .transport(transport)
-    .serializer(new CustomSerializer())
+    .serializer(json)
     .build();
 ```
+
+Supported types, evolving a packet without breaking older instances, polymorphism and plugging in
+another format (Jackson, for example) are covered in [docs/SERIALIZATION.md](docs/SERIALIZATION.md).
 
 ### Error Handling
 

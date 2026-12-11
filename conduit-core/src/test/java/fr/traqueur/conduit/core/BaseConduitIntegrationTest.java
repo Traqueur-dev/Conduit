@@ -19,10 +19,12 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -95,6 +97,10 @@ public abstract class BaseConduitIntegrationTest {
 
     @PacketMeta(channel = "replies", wire = "test.list-players.v1")
     public record ListPlayers() implements AcknowledgeablePacket<List<PlayerInfo>> {}
+
+    @PacketMeta(channel = "replies", wire = "test.last-seen.v1")
+    public record LastSeen(String name, Optional<String> server, Instant askedAt)
+            implements TargetableAcknowledgeablePacket<Optional<Instant>> {}
 
     /** Asked as a number... */
     @PacketMeta(channel = "replies", wire = "test.ask.v1")
@@ -878,6 +884,7 @@ public abstract class BaseConduitIntegrationTest {
         for (Conduit c : List.of(asker, answerer)) {
             c.registerPacket(GetPlayer.class).get(10, TimeUnit.SECONDS);
             c.registerPacket(ListPlayers.class).get(10, TimeUnit.SECONDS);
+            c.registerPacket(LastSeen.class).get(10, TimeUnit.SECONDS);
         }
         return new Conduit[]{asker, answerer};
     }
@@ -906,6 +913,30 @@ public abstract class BaseConduitIntegrationTest {
 
         assertThat(players).extracting(PlayerInfo::name).containsExactly("Steve", "Alex");
         assertThat(players.get(0)).isInstanceOf(PlayerInfo.class);
+    }
+
+    @Test
+    @DisplayName("java.time and Optional cross the wire, in the packet and in the reply")
+    void javaTimeAndOptional() throws Exception {
+        Conduit[] pair = replyPair("time");
+        Instant seen = Instant.parse("2026-12-11T10:15:30.123Z");
+        List<LastSeen> received = new CopyOnWriteArrayList<>();
+        pair[1].registerHandler(LastSeen.class, (packet, reply) -> {
+            received.add(packet);
+            reply.ok(packet.server().isPresent() ? Optional.of(seen) : Optional.empty());
+        });
+        Instant askedAt = Instant.now();
+
+        Optional<Instant> known = pair[0].sendWithAck(new LastSeen("Steve", Optional.of("lobby-1"), askedAt),
+                "answerer-time", Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS);
+        Optional<Instant> unknown = pair[0].sendWithAck(new LastSeen("Alex", Optional.empty(), askedAt),
+                "answerer-time", Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS);
+
+        assertThat(known).contains(seen);
+        assertThat(unknown).isEmpty();
+        assertThat(received).containsExactly(
+                new LastSeen("Steve", Optional.of("lobby-1"), askedAt),
+                new LastSeen("Alex", Optional.empty(), askedAt));
     }
 
     @Test
