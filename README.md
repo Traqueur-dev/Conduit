@@ -183,7 +183,7 @@ public record ConfigReloadPacket(String configFile) implements AcknowledgeablePa
 // Sender - wait for acknowledgment
 conduit.registerPacket(ConfigReloadPacket.class);
 new ConfigReloadPacket("server.properties")
-    .sendWithAck(5000) // 5 second timeout
+    .sendWithAck(Duration.ofSeconds(5))
     .thenAccept(ack -> {
         if (ack.success()) {
             System.out.println("Config reloaded: " + ack.message());
@@ -442,8 +442,8 @@ The instance methods accept exactly what the packet's interface offers, like its
 |-----------------------------------|--------------------------------------------------------------|
 | `Packet`                          | `send(packet)`                                               |
 | `TargetablePacket`                | `sendTo(packet, targetId)`                                   |
-| `AcknowledgeablePacket`           | `sendWithAck(packet, timeoutMs)`                             |
-| `TargetableAcknowledgeablePacket` | `sendWithAck(packet, targetId, timeoutMs)`                   |
+| `AcknowledgeablePacket`           | `sendWithAck(packet, timeout)`                               |
+| `TargetableAcknowledgeablePacket` | `sendWithAck(packet, targetId, timeout)`                     |
 
 A targetable packet is never broadcast, with or without ACK. A wrong `sendTo` or a targeted
 `sendWithAck` on the wrong type does not compile; any other wrong call throws an
@@ -459,7 +459,7 @@ public record DataSyncPacket(String data) implements TargetableAcknowledgeablePa
 // Send to specific instance and wait for confirmation
 conduit.registerPacket(DataSyncPacket.class);
 new DataSyncPacket("important-data")
-    .sendWithAck("server-2", 10000) // Target instance, 10s timeout
+    .sendWithAck("server-2", Duration.ofSeconds(10)) // target instance, 10 s timeout
     .thenAccept(ack -> {
         System.out.println("Sync confirmed: " + ack.success());
     });
@@ -490,17 +490,17 @@ import fr.traqueur.conduit.serialization.Serializer;
 
 public class CustomSerializer implements Serializer {
     @Override
-    public byte[] serialize(Packet packet) throws Exception {
+    public byte[] serialize(Packet packet) throws IOException {
         // Custom serialization logic
     }
 
     @Override
-    public <T extends Packet> T deserialize(byte[] data, Class<T> packetClass) throws Exception {
+    public <T extends Packet> T deserialize(byte[] data, Class<T> packetClass) throws IOException {
         // Custom deserialization logic
     }
 
     @Override
-    public String getType() {
+    public String type() {
         return "custom";
     }
 }
@@ -521,6 +521,10 @@ conduit.registerHandler(MyPacket.class, (packet, ackCallback) -> {
 });
 ```
 
+A NACK never carries the receiver's exception messages: the sender gets `Handler failed` or
+`Cannot decode packet`, and the cause stays in the receiver's log. To send a reason back, the
+handler answers itself with `ackCallback.accept(AckResponse.fail(reason))`.
+
 ## Architecture
 
 ### Packet Lifecycle
@@ -528,7 +532,7 @@ conduit.registerHandler(MyPacket.class, (packet, ackCallback) -> {
 **Sending:**
 1. User calls `conduit.send(packet)` (or `packet.send()`); it fails once the instance is shut down
 2. Packet serialized (JSON by default), then compressed (if enabled)
-3. `Conduit` wraps it in a `PacketEnvelope`: id, timestamp, sender, channel, target, wire name, and a signature if a signer is set
+3. `Conduit` wraps it in an envelope: id, timestamp, sender, channel, target, wire name, and a signature if a signer is set
 4. Envelope published via `Transport`; the returned future completes once it is published
 
 **Receiving:**

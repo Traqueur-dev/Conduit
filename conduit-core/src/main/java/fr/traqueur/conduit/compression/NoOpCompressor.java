@@ -25,7 +25,7 @@ public class NoOpCompressor implements Compressor {
     }
     
     @Override
-    public String getType() {
+    public String type() {
         return "none";
     }
 }

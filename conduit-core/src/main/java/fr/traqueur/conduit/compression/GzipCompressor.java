@@ -27,6 +27,8 @@ public class GzipCompressor implements Compressor {
     }
 
     /**
+     * Creates a compressor that refuses to decompress beyond a limit.
+     *
      * @param maxDecompressedBytes the largest decompressed payload accepted
      * @throws IllegalArgumentException if the limit is not positive
      */
@@ -38,7 +40,7 @@ public class GzipCompressor implements Compressor {
     }
 
     @Override
-    public byte[] compress(byte[] data) throws Exception {
+    public byte[] compress(byte[] data) throws IOException {
         try (ByteArrayOutputStream byteStream = new ByteArrayOutputStream(data.length);
              GZIPOutputStream gzipStream = new GZIPOutputStream(byteStream)) {
             gzipStream.write(data);
@@ -51,7 +53,7 @@ public class GzipCompressor implements Compressor {
      * @throws IOException if the data is not gzip, or decompresses past the limit
      */
     @Override
-    public byte[] decompress(byte[] data) throws Exception {
+    public byte[] decompress(byte[] data) throws IOException {
         try (GZIPInputStream gzipStream = new GZIPInputStream(new ByteArrayInputStream(data));
              ByteArrayOutputStream outStream = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
@@ -69,7 +71,7 @@ public class GzipCompressor implements Compressor {
     }
 
     @Override
-    public String getType() {
+    public String type() {
         return "gzip";
     }
 }

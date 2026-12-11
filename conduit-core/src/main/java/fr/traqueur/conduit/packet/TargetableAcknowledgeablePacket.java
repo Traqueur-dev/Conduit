@@ -3,6 +3,7 @@ package fr.traqueur.conduit.packet;
 import fr.traqueur.conduit.core.AckResponse;
 import fr.traqueur.conduit.core.Conduit;
 
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -67,37 +68,37 @@ public interface TargetableAcknowledgeablePacket extends TargetablePacket, Ackno
 
     /**
      * Broadcasting is not supported for targetable packets, with or without acknowledgment.
-     * Use {@link #sendWithAck(String, long)} instead.
+     * Use {@link #sendWithAck(String, Duration)} instead.
      *
-     * @param timeoutMs ignored
+     * @param timeout ignored
      * @throws UnsupportedOperationException always thrown
      */
     @Override
-    default CompletableFuture<AckResponse> sendWithAck(long timeoutMs) {
+    default CompletableFuture<AckResponse> sendWithAck(Duration timeout) {
         throw new UnsupportedOperationException(
-                "Use sendWithAck(targetId, timeoutMs) for targetable packets. Broadcast sendWithAck(timeoutMs) is not supported."
+                "Use sendWithAck(targetId, timeout) for targetable packets. Broadcast sendWithAck(timeout) is not supported."
         );
     }
 
     /**
      * Sends this packet to a specific target and waits for an acknowledgment response.
-     * Default timeout is 5000ms (5 seconds).
+     * Waits at most 5 seconds.
      * 
      * @param targetId the unique identifier of the target instance
      * @return a CompletableFuture containing the acknowledgment response
      */
     default CompletableFuture<AckResponse> sendWithAck(String targetId) {
-        return sendWithAck(targetId, 5000L);
+        return sendWithAck(targetId, Duration.ofSeconds(5));
     }
     
     /**
      * Sends this packet to a specific target and waits for an acknowledgment response with custom timeout.
      * 
      * @param targetId the unique identifier of the target instance
-     * @param timeoutMs the timeout in milliseconds
+     * @param timeout how long to wait for the acknowledgment
      * @return a CompletableFuture containing the acknowledgment response
      */
-    default CompletableFuture<AckResponse> sendWithAck(String targetId, long timeoutMs) {
-        return Conduit.getInstance().sendWithAck(this, targetId, timeoutMs);
+    default CompletableFuture<AckResponse> sendWithAck(String targetId, Duration timeout) {
+        return Conduit.getInstance().sendWithAck(this, targetId, timeout);
     }
 }

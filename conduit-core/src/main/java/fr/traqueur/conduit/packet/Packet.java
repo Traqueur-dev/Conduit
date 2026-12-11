@@ -14,7 +14,7 @@ import java.util.concurrent.CompletableFuture;
  * </pre>
  *
  * <p>The default methods go through the default instance ({@link Conduit#getInstance()}); with
- * several instances, or one built {@linkplain Conduit.ConduitBuilder#unregistered() unregistered},
+ * several instances, or one built {@linkplain Conduit.Builder#unregistered() unregistered},
  * call {@code conduit.send(packet)} instead.</p>
  *
  * @author Traqueur

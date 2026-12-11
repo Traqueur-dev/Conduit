@@ -30,6 +30,8 @@ public record NatsConfig(String host, int port, String username, String password
     }
 
     /**
+     * Creates the configuration of a server without authentication.
+     *
      * @param host the host
      * @param port the port
      * @return a configuration without authentication
@@ -39,6 +41,8 @@ public record NatsConfig(String host, int port, String username, String password
     }
 
     /**
+     * Creates the configuration of a server with user and password authentication.
+     *
      * @param host     the host
      * @param port     the port
      * @param username the user name
@@ -50,6 +54,8 @@ public record NatsConfig(String host, int port, String username, String password
     }
 
     /**
+     * Sets how long a publish waits for the server.
+     *
      * @param timeout how long a publish waits for the server to confirm it
      * @return a copy with that timeout
      */

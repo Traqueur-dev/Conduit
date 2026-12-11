@@ -6,6 +6,7 @@ import fr.traqueur.conduit.packet.AcknowledgeablePacket;
 import fr.traqueur.conduit.redis.RedisConfig;
 import fr.traqueur.conduit.redis.RedisTransport;
 
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -61,7 +62,7 @@ public class AcknowledgmentExample {
         System.out.println("Sending task and waiting for acknowledgment...");
         TaskPacket task = new TaskPacket("task-123", "data-processing");
 
-        CompletableFuture<AckResponse> ackFuture = task.sendWithAck(10000); // 10 second timeout
+        CompletableFuture<AckResponse> ackFuture = task.sendWithAck(Duration.ofSeconds(10));
 
         // Wait for acknowledgment
         AckResponse ack = ackFuture.get();

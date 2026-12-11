@@ -1,6 +1,5 @@
 package fr.traqueur.conduit.security;
 
-import fr.traqueur.conduit.core.PacketEnvelope;
 
 /**
  * Decides whether an incoming envelope is accepted.
@@ -24,7 +23,7 @@ public interface EnvelopeVerifier {
      * @param envelope  the decoded envelope (sender, wire name, channel, target...)
      * @return the verdict
      */
-    Verdict verify(String keyId, byte[] data, byte[] signature, PacketEnvelope envelope);
+    Verdict verify(String keyId, byte[] data, byte[] signature, Envelope envelope);
 
     /**
      * Chains a policy after this verifier: the policy only runs when this verifier accepts.
@@ -45,6 +44,8 @@ public interface EnvelopeVerifier {
     sealed interface Verdict {
 
         /**
+         * Accepts the envelope.
+         *
          * @return the accepted verdict
          */
         static Verdict accept() {
@@ -52,6 +53,8 @@ public interface EnvelopeVerifier {
         }
 
         /**
+         * Refuses the envelope.
+         *
          * @param reason why the envelope is refused (logged, never sent back)
          * @return a refused verdict
          */

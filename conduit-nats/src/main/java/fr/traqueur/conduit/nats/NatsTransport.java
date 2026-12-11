@@ -124,6 +124,8 @@ public class NatsTransport implements Transport {
     }
 
     /**
+     * Starts building a transport.
+     *
      * @return a builder
      */
     public static Builder builder() {
@@ -226,7 +228,7 @@ public class NatsTransport implements Transport {
     }
 
     @Override
-    public String getType() {
+    public String type() {
         return "nats";
     }
 
@@ -531,6 +533,8 @@ public class NatsTransport implements Transport {
         }
 
         /**
+         * Lets the transport open and own its connection, from a configuration.
+         *
          * @param config settings of a connection the transport opens and owns
          * @return this builder
          */
@@ -540,6 +544,8 @@ public class NatsTransport implements Transport {
         }
 
         /**
+         * Lets the transport open and own its connection, from NATS options.
+         *
          * @param options options of a connection the transport opens and owns
          * @return this builder
          */
@@ -549,6 +555,8 @@ public class NatsTransport implements Transport {
         }
 
         /**
+         * Uses a connection the application already opened.
+         *
          * @param connection a connection the application owns; never closed by the transport
          * @return this builder
          */
@@ -583,6 +591,8 @@ public class NatsTransport implements Transport {
         }
 
         /**
+         * Builds the transport.
+         *
          * @return the transport
          * @throws IllegalStateException unless exactly one of config, options or connection was given
          */

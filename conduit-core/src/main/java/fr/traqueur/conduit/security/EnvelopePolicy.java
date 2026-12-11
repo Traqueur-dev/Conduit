@@ -1,6 +1,5 @@
 package fr.traqueur.conduit.security;
 
-import fr.traqueur.conduit.core.PacketEnvelope;
 
 /**
  * Application rule applied to an envelope whose signature is already valid: who may send what.
@@ -19,9 +18,11 @@ import fr.traqueur.conduit.core.PacketEnvelope;
 public interface EnvelopePolicy {
 
     /**
+     * Decides whether an envelope with a valid signature is accepted.
+     *
      * @param keyId    the verified key id
      * @param envelope the envelope
      * @return the verdict
      */
-    EnvelopeVerifier.Verdict check(String keyId, PacketEnvelope envelope);
+    EnvelopeVerifier.Verdict check(String keyId, Envelope envelope);
 }

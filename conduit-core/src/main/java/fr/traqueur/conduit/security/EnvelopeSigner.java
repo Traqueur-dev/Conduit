@@ -5,7 +5,7 @@ package fr.traqueur.conduit.security;
  *
  * <p>The signature covers the whole encoded envelope up to the signature itself: version,
  * timestamp, packet id, sender, namespace (transport channel prefix), channel, unicast target,
- * wire name, reply channel and compressed payload. See {@link fr.traqueur.conduit.core.PacketEnvelope}.</p>
+ * wire name, reply channel and compressed payload. See {@link Envelope}.</p>
  *
  * @author Traqueur
  */

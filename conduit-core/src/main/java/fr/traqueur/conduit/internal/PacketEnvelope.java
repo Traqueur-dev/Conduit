@@ -1,5 +1,7 @@
-package fr.traqueur.conduit.core;
+package fr.traqueur.conduit.internal;
 
+import fr.traqueur.conduit.core.AckResponse;
+import fr.traqueur.conduit.security.Envelope;
 import fr.traqueur.conduit.security.EnvelopeSigner;
 
 import java.io.ByteArrayOutputStream;
@@ -41,12 +43,15 @@ import java.util.Arrays;
  * bytes signature      over every byte above, from version to payload inclusive
  * </pre>
  *
+ * <p>Internal: the codec and its factories are not part of the API. Verifiers and policies
+ * see an envelope through {@link Envelope}.</p>
+ *
  * <p>There are no free-form metadata: every byte but the signature is signed, so nothing in an
  * envelope can be altered by whoever relays it.</p>
  *
  * @author Traqueur
  */
-public final class PacketEnvelope {
+public final class PacketEnvelope implements Envelope {
 
     /** The only format version this build reads and writes. */
     public static final byte VERSION = 0x02;
@@ -138,42 +143,54 @@ public final class PacketEnvelope {
     }
 
     /** @return whether the sender waits for an acknowledgment */
+    @Override
     public boolean requiresAck() { return requiresAck; }
 
     /** @return whether this envelope carries an acknowledgment response */
+    @Override
     public boolean isAckResponse() { return ackResponse; }
 
     /** @return sender clock when the envelope was built */
+    @Override
     public Instant timestamp() { return Instant.ofEpochMilli(timestamp); }
 
     /** @return sender clock when the envelope was built, epoch milliseconds */
     public long timestampMillis() { return timestamp; }
 
     /** @return unique id of this envelope */
+    @Override
     public String packetId() { return packetId; }
 
     /** @return instance id of the sender */
+    @Override
     public String senderId() { return senderId; }
 
     /** @return the transport channel prefix the envelope was built for, never null */
+    @Override
     public String namespace() { return namespace; }
 
     /** @return logical channel the envelope was published on */
+    @Override
     public String channel() { return channel; }
 
     /** @return unicast target instance id, or null for a broadcast */
+    @Override
     public String target() { return target; }
 
     /** @return packet type name, null for an ACK response */
+    @Override
     public String wireName() { return wireName; }
 
     /** @return channel the sender listens on for ACKs, or null */
+    @Override
     public String replyChannel() { return replyChannel; }
 
     /** @return for an ACK response, the packetId of the request it answers */
+    @Override
     public String ackId() { return ackId; }
 
     /** @return the signer key id, or null if unsigned */
+    @Override
     public String keyId() { return keyId; }
 
     /** @return the acknowledgment response, or null */
@@ -182,7 +199,12 @@ public final class PacketEnvelope {
     /** @return the serialized and compressed payload (empty for an ACK response); a copy */
     public byte[] payload() { return payload.clone(); }
 
-    byte[] payloadUnsafe() { return payload; }
+    /**
+     * The payload without a defensive copy, for the codec and the dispatcher only.
+     *
+     * @return the payload array itself; must not be modified
+     */
+    public byte[] payloadUnsafe() { return payload; }
 
     /** @return whether the envelope carries a signature */
     public boolean isSigned() { return signature != null; }

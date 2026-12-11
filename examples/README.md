@@ -326,7 +326,7 @@ If handlers aren't called:
 If ACK futures timeout:
 
 **Solution:**
-1. Increase timeout value: `.sendWithAck(30000)` (30 seconds)
+1. Increase timeout value: `.sendWithAck(Duration.ofSeconds(30))`
 2. Verify receiver has handler registered
 3. Check receiver is calling `ackCallback.accept()`
 4. Review network latency

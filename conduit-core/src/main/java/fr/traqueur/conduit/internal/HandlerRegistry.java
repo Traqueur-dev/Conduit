@@ -1,4 +1,4 @@
-package fr.traqueur.conduit.registry;
+package fr.traqueur.conduit.internal;
 
 import fr.traqueur.conduit.core.AckResponse;
 import fr.traqueur.conduit.handler.PacketHandler;
