@@ -1,5 +1,6 @@
 package fr.traqueur.conduit.core;
 
+import fr.traqueur.conduit.tck.TransportTck;
 import fr.traqueur.conduit.memory.InMemoryBus;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
 import fr.traqueur.conduit.packet.Packet;
@@ -267,8 +268,8 @@ class ConduitUnitTest {
         }
         thrower.registerHandler(Sync.class, packet -> { throw new IllegalStateException("secret detail of the handler"); });
 
-        AckException handlerNack = BaseConduitIntegrationTest.ackFailure(sender.sendWithAck(new Sync("x"), "thrower", Duration.ofSeconds(5)));
-        AckException decodeNack = BaseConduitIntegrationTest.ackFailure(sender.sendWithAck(new Sync("x"), "undecodable", Duration.ofSeconds(5)));
+        AckException handlerNack = TransportTck.ackFailure(sender.sendWithAck(new Sync("x"), "thrower", Duration.ofSeconds(5)));
+        AckException decodeNack = TransportTck.ackFailure(sender.sendWithAck(new Sync("x"), "undecodable", Duration.ofSeconds(5)));
 
         assertThat(handlerNack.reason()).isEqualTo(AckException.Reason.HANDLER_FAILED);
         assertThat(handlerNack).hasMessage("The handler of 'Sync' failed on thrower");
@@ -322,7 +323,7 @@ class ConduitUnitTest {
         }
         answerer.registerHandler(Lookup.class, (packet, reply) -> reply.ok(Map.of("k", 1)));
 
-        AckException failure = BaseConduitIntegrationTest.ackFailure(
+        AckException failure = TransportTck.ackFailure(
                 asker.sendWithAck(new Lookup("k"), "answerer", Duration.ofSeconds(5)));
 
         assertThat(failure.reason()).isEqualTo(AckException.Reason.HANDLER_FAILED);

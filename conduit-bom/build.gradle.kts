@@ -10,5 +10,6 @@ dependencies {
         api(project(":conduit-redis"))
         api(project(":conduit-rabbitmq"))
         api(project(":conduit-nats"))
+        api(project(":conduit-transport-tck"))
     }
 }

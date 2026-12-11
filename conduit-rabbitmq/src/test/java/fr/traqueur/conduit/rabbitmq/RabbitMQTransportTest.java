@@ -38,7 +38,7 @@ import static org.awaitility.Awaitility.await;
 class RabbitMQTransportTest {
 
     @Container
-    static RabbitMQContainer rabbitmq = new RabbitMQContainer(DockerImageName.parse("rabbitmq:3.12-alpine"));
+    static RabbitMQContainer rabbitmq = new RabbitMQContainer(DockerImageName.parse("rabbitmq:4.4-alpine"));
 
     @PacketMeta(channel = "allowed-events", wire = "test.allowed.v1")
     public record AllowedPacket(String value) implements AcknowledgeablePacket<String> {}

@@ -1,6 +1,6 @@
 package fr.traqueur.conduit.nats;
 
-import fr.traqueur.conduit.core.BaseConduitIntegrationTest;
+import fr.traqueur.conduit.tck.TransportTck;
 import fr.traqueur.conduit.transport.Transport;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -12,7 +12,7 @@ import org.testcontainers.utility.DockerImageName;
  * The shared suite on a real NATS server.
  */
 @Testcontainers
-class ConduitNatsIntegrationTest extends BaseConduitIntegrationTest {
+class ConduitNatsIntegrationTest extends TransportTck {
 
     @Container
     static GenericContainer<?> nats = new GenericContainer<>(DockerImageName.parse("nats:2.15-alpine"))

@@ -1,6 +1,6 @@
 package fr.traqueur.conduit.redis;
 
-import fr.traqueur.conduit.core.BaseConduitIntegrationTest;
+import fr.traqueur.conduit.tck.TransportTck;
 import fr.traqueur.conduit.transport.Transport;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -11,7 +11,7 @@ import org.testcontainers.utility.DockerImageName;
  * The shared suite on a real Redis.
  */
 @Testcontainers
-class ConduitRedisIntegrationTest extends BaseConduitIntegrationTest {
+class ConduitRedisIntegrationTest extends TransportTck {
 
     @Container
     static GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
