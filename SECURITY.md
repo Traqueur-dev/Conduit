@@ -8,10 +8,9 @@ Only the latest release receives security fixes.
 
 Please do not report security issues in public issues or pull requests.
 
-Report them privately, either through GitHub's
-[private vulnerability reporting](https://github.com/Traqueur-dev/Conduit/security/advisories/new)
-(the **Report a vulnerability** button in the **Security** tab), or by email to
-traqueur.dev@gmail.com.
+Report them privately through GitHub's
+[private vulnerability reporting](https://github.com/Traqueur-dev/Conduit/security/advisories/new):
+the **Report a vulnerability** button in the **Security** tab of the repository.
 
 Include the affected version, the transport, and a description or proof of concept. You will
 get an answer within a week. Once a fix is released, the issue is disclosed in a GitHub
