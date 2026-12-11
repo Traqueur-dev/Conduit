@@ -9,15 +9,15 @@ plugins {
     id("com.vanniktech.maven.publish") version "0.37.0" apply false
 }
 
-// Published modules: Gradle project name -> (Java module name, description). The artifactId is the project name.
+// Published modules: Gradle project name (the artifactId) -> description. Java module names are in each module-info.
 val publishedModules = mapOf(
-    "conduit-core" to ("fr.traqueur.conduit" to
+    "conduit-core" to
             "Typed messages between the instances of a service: broadcast, unicast and acknowledgments over a " +
-            "pluggable transport, with an in-memory transport for tests (core)"),
-    "conduit-redis" to ("fr.traqueur.conduit.redis" to "Redis Pub/Sub transport for Conduit (Lettuce)"),
-    "conduit-rabbitmq" to ("fr.traqueur.conduit.rabbitmq" to "RabbitMQ transport for Conduit (AMQP client)"),
-    "conduit-nats" to ("fr.traqueur.conduit.nats" to "NATS transport for Conduit (jnats)"),
-    "conduit-bom" to (null to "Conduit Bill of Materials: aligns the versions of the Conduit modules"),
+            "pluggable transport, with an in-memory transport for tests (core)",
+    "conduit-redis" to "Redis Pub/Sub transport for Conduit (Lettuce)",
+    "conduit-rabbitmq" to "RabbitMQ transport for Conduit (AMQP client)",
+    "conduit-nats" to "NATS transport for Conduit (jnats)",
+    "conduit-bom" to "Conduit Bill of Materials: aligns the versions of the Conduit modules",
 )
 
 allprojects {
@@ -29,7 +29,8 @@ allprojects {
     }
 }
 
-subprojects {
+// jpms-test is not published: it only checks the modules from an application that uses them.
+configure(subprojects.filter { it.name in publishedModules }) {
     apply(plugin = "com.vanniktech.maven.publish")
 
     if (name != "conduit-bom") {
@@ -42,19 +43,14 @@ subprojects {
         }
 
         // A published module documents its whole public API: a Javadoc warning fails the build.
-        // The internal packages are not part of the API: the published Javadoc leaves them out.
         tasks.withType<Javadoc>().configureEach {
             options.encoding = "UTF-8"
             (options as StandardJavadocDocletOptions).addBooleanOption("Werror", true)
-            exclude("**/internal/**")
         }
 
         tasks.named<Jar>("jar") {
             manifest {
-                attributes(
-                    "Automatic-Module-Name" to publishedModules.getValue(project.name).first!!,
-                    "Implementation-Version" to project.version.toString(),
-                )
+                attributes("Implementation-Version" to project.version.toString())
             }
         }
 
@@ -82,7 +78,7 @@ subprojects {
     // Credentials and signing key come from Gradle properties, in the CI from the environment:
     // ORG_GRADLE_PROJECT_mavenCentralUsername, ORG_GRADLE_PROJECT_mavenCentralPassword,
     // ORG_GRADLE_PROJECT_signingInMemoryKey, ORG_GRADLE_PROJECT_signingInMemoryKeyPassword.
-    val summary = publishedModules.getValue(project.name).second
+    val summary = publishedModules.getValue(project.name)
     configure<MavenPublishBaseExtension> {
         // The bom applies java-platform in its own script, after this block runs
         plugins.withId("java-platform") {
