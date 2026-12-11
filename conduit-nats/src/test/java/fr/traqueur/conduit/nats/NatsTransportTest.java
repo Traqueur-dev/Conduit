@@ -19,6 +19,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -148,7 +149,7 @@ class NatsTransportTest {
         assertThat(lobby.metrics().sendFailures()).isEqualTo(1);
 
         // What the permissions allow still works, ACK included (reply subject lobby.packets:ack.lobby-1).
-        assertThat(lobby.sendWithAck(new AllowedPacket("ok"), 10_000).get(15, TimeUnit.SECONDS).message()).isEqualTo("ok");
+        assertThat(lobby.sendWithAck(new AllowedPacket("ok"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS).message()).isEqualTo("ok");
     }
 
     @Test
@@ -180,7 +181,7 @@ class NatsTransportTest {
             all.subscribe(">");
             spy.flush(java.time.Duration.ofSeconds(5));
 
-            assertThat(prod1.sendWithAck(new AllowedPacket("x"), 10_000).get(15, TimeUnit.SECONDS).success()).isTrue();
+            assertThat(prod1.sendWithAck(new AllowedPacket("x"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS).success()).isTrue();
 
             await().atMost(10, TimeUnit.SECONDS).until(() -> seen.contains("prod.conduit-test:ack.p1"));
             assertThat(seen).contains("prod.allowed-events")

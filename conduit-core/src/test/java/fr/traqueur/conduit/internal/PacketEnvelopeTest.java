@@ -1,5 +1,6 @@
-package fr.traqueur.conduit.core;
+package fr.traqueur.conduit.internal;
 
+import fr.traqueur.conduit.core.AckResponse;
 import fr.traqueur.conduit.security.HmacSigner;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

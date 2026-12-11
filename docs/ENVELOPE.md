@@ -62,7 +62,8 @@ with no per-request subscription.
    - ACK responses are only accepted on the reply channel, and only ACK responses are.
 4. **Authentication**, only when a verifier is configured:
    - an unsigned envelope is refused;
-   - the verifier gets `(keyId, signed bytes, signature, envelope)` and returns `Accepted` or
+   - the verifier gets `(keyId, signed bytes, signature, envelope)`, the envelope being a
+     read-only `fr.traqueur.conduit.security.Envelope`, and returns `Accepted` or
      `Refused(reason)`;
    - `|now − timestamp|` must not exceed `maxClockSkew` (30 s by default);
    - `keyId + packetId` must not have been accepted in the last `maxClockSkew`. That time window

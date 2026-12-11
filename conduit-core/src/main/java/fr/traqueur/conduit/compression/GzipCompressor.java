@@ -27,6 +27,8 @@ public class GzipCompressor implements Compressor {
     }
 
     /**
+     * Creates a compressor that refuses to decompress beyond a limit.
+     *
      * @param maxDecompressedBytes the largest decompressed payload accepted
      * @throws IllegalArgumentException if the limit is not positive
      */

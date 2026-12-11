@@ -94,6 +94,8 @@ public interface Transport extends AutoCloseable {
     CompletableFuture<Void> unsubscribeUnicast(String channel, String instanceId);
 
     /**
+     * Whether the transport can publish right now.
+     *
      * @return whether the transport is connected
      */
     boolean isConnected();
@@ -109,6 +111,8 @@ public interface Transport extends AutoCloseable {
     }
 
     /**
+     * The name of this transport, used in logs and error messages.
+     *
      * @return transport type (e.g. "redis", "rabbitmq", "memory")
      */
     String getType();

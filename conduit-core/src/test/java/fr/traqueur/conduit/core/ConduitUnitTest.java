@@ -7,11 +7,13 @@ import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 import fr.traqueur.conduit.packet.TargetablePacket;
 import fr.traqueur.conduit.security.HmacSigner;
 import fr.traqueur.conduit.security.HmacVerifier;
+import fr.traqueur.conduit.serialization.JsonSerializer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -76,7 +78,7 @@ class ConduitUnitTest {
         conduit.registerPacket(AckPing.class);
         conduit.start();
 
-        var pending = conduit.sendWithAck(new AckPing("nobody answers"), 60_000);
+        var pending = conduit.sendWithAck(new AckPing("nobody answers"), Duration.ofSeconds(60));
         conduit.shutdown();
 
         assertThat(pending).isCompletedExceptionally();
@@ -211,18 +213,69 @@ class ConduitUnitTest {
         assertThatThrownBy(() -> conduit.send(new Kick("x")))
                 .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendTo(packet, targetId)");
         assertThatThrownBy(() -> conduit.send(new AckPing("x")))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, timeoutMs)");
+                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, timeout)");
         assertThatThrownBy(() -> conduit.send(new Sync("x")))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeoutMs)");
+                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeout)");
         assertThatThrownBy(() -> conduit.sendTo(new Sync("x"), "b"))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeoutMs)");
+                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeout)");
         // A targetable packet is never broadcast, not even with an ACK.
-        assertThatThrownBy(() -> conduit.sendWithAck(new Sync("x"), 1_000))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeoutMs)");
+        assertThatThrownBy(() -> conduit.sendWithAck(new Sync("x"), Duration.ofSeconds(1)))
+                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeout)");
         // The default methods say the same.
         assertThatThrownBy(() -> new Kick("x").send()).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> new Sync("x").sendWithAck()).isInstanceOf(UnsupportedOperationException.class);
-        assertThatThrownBy(() -> new Sync("x").sendWithAck(1_000L)).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> new Sync("x").sendWithAck(Duration.ofSeconds(1))).isInstanceOf(UnsupportedOperationException.class);
         conduit.shutdown();
+    }
+
+    @Test
+    @DisplayName("A zero, negative or null ACK timeout is refused before anything is sent")
+    void invalidAckTimeoutIsRefused() throws Exception {
+        Conduit conduit = Conduit.builder().transport(new InMemoryBus().transport()).unregistered().build();
+        conduit.registerPacket(AckPing.class);
+        conduit.registerPacket(Sync.class);
+        conduit.start();
+
+        assertThatThrownBy(() -> conduit.sendWithAck(new AckPing("x"), Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("timeout must be positive");
+        assertThatThrownBy(() -> conduit.sendWithAck(new Sync("x"), "b", Duration.ofMillis(-1)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("timeout must be positive");
+        assertThatThrownBy(() -> conduit.sendWithAck(new AckPing("x"), null))
+                .isInstanceOf(NullPointerException.class).hasMessageContaining("timeout");
+        assertThat(conduit.metrics().sent()).isZero();
+        // A timeout too long for nanoseconds waits as long as it can instead of failing.
+        assertThat(conduit.sendWithAck(new AckPing("x"), Duration.ofSeconds(Long.MAX_VALUE))).isNotDone();
+        conduit.shutdown();
+    }
+
+    @Test
+    @DisplayName("A NACK never carries the receiver's exception messages")
+    void nackDoesNotLeakExceptionMessages() throws Exception {
+        InMemoryBus bus = new InMemoryBus();
+        Conduit sender = Conduit.builder().transport(bus.transport()).instanceId("sender").unregistered().build();
+        Conduit thrower = Conduit.builder().transport(bus.transport()).instanceId("thrower").unregistered().build();
+        Conduit undecodable = Conduit.builder().transport(bus.transport()).instanceId("undecodable").unregistered()
+                .serializer(new JsonSerializer() {
+                    @Override
+                    public <T extends Packet> T deserialize(byte[] data, Class<T> packetClass) {
+                        throw new IllegalArgumentException("secret detail of the decoder");
+                    }
+                }).build();
+        for (Conduit c : java.util.List.of(sender, thrower, undecodable)) {
+            c.registerPacket(Sync.class);
+            c.start();
+        }
+        thrower.registerHandler(Sync.class, (packet, ack) -> { throw new IllegalStateException("secret detail of the handler"); });
+
+        AckResponse handlerNack = sender.sendWithAck(new Sync("x"), "thrower", Duration.ofSeconds(5)).get(10, TimeUnit.SECONDS);
+        AckResponse decodeNack = sender.sendWithAck(new Sync("x"), "undecodable", Duration.ofSeconds(5)).get(10, TimeUnit.SECONDS);
+
+        assertThat(handlerNack.success()).isFalse();
+        assertThat(handlerNack.message()).isEqualTo("Handler failed");
+        assertThat(decodeNack.success()).isFalse();
+        assertThat(decodeNack.message()).isEqualTo("Cannot decode packet");
+        for (Conduit c : java.util.List.of(sender, thrower, undecodable)) {
+            c.shutdown();
+        }
     }
 }

@@ -36,28 +36,30 @@ public final class ConduitMetrics {
     ConduitMetrics() {
     }
 
-    /** @return packets sent */
+    /** {@return packets sent} */
     public long sent() { return total.sent.sum(); }
 
-    /** @return packets received */
+    /** {@return packets received} */
     public long received() { return total.received.sum(); }
 
-    /** @return failed sends */
+    /** {@return failed sends} */
     public long sendFailures() { return total.sendFailures.sum(); }
 
-    /** @return failed handlers */
+    /** {@return failed handlers} */
     public long handlerFailures() { return total.handlerFailures.sum(); }
 
-    /** @return refused envelopes */
+    /** {@return refused envelopes} */
     public long refused() { return total.refused.sum(); }
 
-    /** @return expired ACK requests */
+    /** {@return expired ACK requests} */
     public long ackTimeouts() { return total.ackTimeouts.sum(); }
 
-    /** @return packets of an unknown wire name */
+    /** {@return packets of an unknown wire name} */
     public long unknownType() { return unknownType.sum(); }
 
     /**
+     * Counters broken down by packet type.
+     *
      * @return a snapshot of the counters per wire name, ordered by name
      */
     public Map<String, Counts> byWire() {

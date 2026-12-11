@@ -1,4 +1,4 @@
-package fr.traqueur.conduit.registry;
+package fr.traqueur.conduit.internal;
 
 import fr.traqueur.conduit.packet.Packet;
 

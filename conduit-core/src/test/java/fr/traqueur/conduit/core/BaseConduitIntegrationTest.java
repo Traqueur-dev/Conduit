@@ -1,6 +1,7 @@
 package fr.traqueur.conduit.core;
 
 import fr.traqueur.conduit.compression.GzipCompressor;
+import fr.traqueur.conduit.internal.PacketEnvelope;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
 import fr.traqueur.conduit.packet.Packet;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
@@ -106,11 +107,11 @@ public abstract class BaseConduitIntegrationTest {
         return Duration.ofMillis(500);
     }
 
-    protected Conduit.ConduitBuilder builder(String instanceId) throws Exception {
+    protected Conduit.Builder builder(String instanceId) throws Exception {
         return builder(instanceId, "");
     }
 
-    protected Conduit.ConduitBuilder builder(String instanceId, String channelPrefix) throws Exception {
+    protected Conduit.Builder builder(String instanceId, String channelPrefix) throws Exception {
         return Conduit.builder()
                 .transport(newTransport(channelPrefix))
                 .instanceId(instanceId)
@@ -118,7 +119,7 @@ public abstract class BaseConduitIntegrationTest {
     }
 
     /** Builds, registers the standard packets, starts, and tears down after the test. */
-    protected Conduit started(Conduit.ConduitBuilder builder) throws Exception {
+    protected Conduit started(Conduit.Builder builder) throws Exception {
         Conduit conduit = builder.build();
         extra.add(conduit);
         registerPackets(conduit);
@@ -236,7 +237,7 @@ public abstract class BaseConduitIntegrationTest {
             return null;
         });
 
-        AckResponse ack = conduit1.sendWithAck(new ConfigReloadPacket("server.properties"), 15000L)
+        AckResponse ack = conduit1.sendWithAck(new ConfigReloadPacket("server.properties"), Duration.ofSeconds(15))
                 .get(15, TimeUnit.SECONDS);
 
         assertThat(ack.success()).isTrue();
@@ -251,7 +252,7 @@ public abstract class BaseConduitIntegrationTest {
             return null;
         });
 
-        AckResponse ack = conduit1.sendWithAck(new DataSyncPacket("important-data"), "instance-2", 15000L)
+        AckResponse ack = conduit1.sendWithAck(new DataSyncPacket("important-data"), "instance-2", Duration.ofSeconds(15))
                 .get(15, TimeUnit.SECONDS);
 
         assertThat(ack.success()).isTrue();
@@ -261,7 +262,7 @@ public abstract class BaseConduitIntegrationTest {
     @Test
     @DisplayName("A unicast with ACK to an instance without handler is NACKed")
     void shouldReceiveErrorAckWhenNoHandler() throws Exception {
-        AckResponse ack = conduit1.sendWithAck(new DataSyncPacket("test"), "instance-2", 10000L).get(15, TimeUnit.SECONDS);
+        AckResponse ack = conduit1.sendWithAck(new DataSyncPacket("test"), "instance-2", Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS);
 
         assertThat(ack.success()).isFalse();
         assertThat(ack.message()).contains("No handler registered");
@@ -311,7 +312,7 @@ public abstract class BaseConduitIntegrationTest {
                     ack.accept(AckResponse.ok("Handled async"));
                 }, executor));
 
-        AckResponse ack = conduit1.sendWithAck(new ConfigReloadPacket("async-config"), 15000L).get(15, TimeUnit.SECONDS);
+        AckResponse ack = conduit1.sendWithAck(new ConfigReloadPacket("async-config"), Duration.ofSeconds(15)).get(15, TimeUnit.SECONDS);
 
         assertThat(handlerThread.get()).isEqualTo("async-handler");
         assertThat(ack.success()).isTrue();
@@ -333,7 +334,7 @@ public abstract class BaseConduitIntegrationTest {
                 () -> ack.accept(AckResponse.ok("reloaded")),
                 CompletableFuture.delayedExecutor(300, TimeUnit.MILLISECONDS)));
 
-        AckResponse ack = conduit1.sendWithAck(new ConfigReloadPacket("all"), 10_000).get(15, TimeUnit.SECONDS);
+        AckResponse ack = conduit1.sendWithAck(new ConfigReloadPacket("all"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS);
 
         assertThat(ack.success()).isTrue();
         assertThat(ack.message()).isEqualTo("reloaded");
@@ -346,7 +347,7 @@ public abstract class BaseConduitIntegrationTest {
         AtomicReference<AckResponse> nested = new AtomicReference<>();
         conduit2.registerHandler(ChatMessagePacket.class, (packet, ack) -> {
             try {
-                nested.set(conduit2.sendWithAck(new ConfigReloadPacket("from a handler"), 5_000).get(10, TimeUnit.SECONDS));
+                nested.set(conduit2.sendWithAck(new ConfigReloadPacket("from a handler"), Duration.ofSeconds(5)).get(10, TimeUnit.SECONDS));
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }
@@ -367,7 +368,7 @@ public abstract class BaseConduitIntegrationTest {
                 .isInstanceOf(ExecutionException.class)
                 .hasCauseInstanceOf(NoRouteException.class);
         // Not a timeout: the ACK request fails as soon as the broker says nobody is there.
-        assertThatThrownBy(() -> conduit1.sendWithAck(new DataSyncPacket("x"), "nobody", 60_000).get(10, TimeUnit.SECONDS))
+        assertThatThrownBy(() -> conduit1.sendWithAck(new DataSyncPacket("x"), "nobody", Duration.ofSeconds(60)).get(10, TimeUnit.SECONDS))
                 .isInstanceOf(ExecutionException.class)
                 .hasCauseInstanceOf(NoRouteException.class);
         assertThat(conduit1.metrics().sendFailures()).isEqualTo(2);
@@ -456,7 +457,7 @@ public abstract class BaseConduitIntegrationTest {
         });
         conduit1.registerPacket(LatePacket.class).get(10, TimeUnit.SECONDS);
 
-        AckResponse ack = conduit1.sendWithAck(new LatePacket("hello"), 10_000).get(15, TimeUnit.SECONDS);
+        AckResponse ack = conduit1.sendWithAck(new LatePacket("hello"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS);
 
         assertThat(ack.success()).isTrue();
         assertThat(received.get().value()).isEqualTo("hello");
@@ -478,7 +479,7 @@ public abstract class BaseConduitIntegrationTest {
         conduit1.send(new SharedB("still here"));
         await().atMost(10, TimeUnit.SECONDS).until(() -> gotB.get() == 1);
 
-        AckResponse nack = conduit1.sendWithAck(new SharedA("gone"), "instance-2", 10_000).get(15, TimeUnit.SECONDS);
+        AckResponse nack = conduit1.sendWithAck(new SharedA("gone"), "instance-2", Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS);
         assertThat(nack.success()).isFalse();
         assertThat(nack.message()).contains("Unknown packet type").contains("test.shared.a.v1");
         assertThat(conduit2.metrics().unknownType()).isEqualTo(1);
@@ -505,7 +506,7 @@ public abstract class BaseConduitIntegrationTest {
         conduit2.unregisterPacket(ChatMessagePacket.class).get(10, TimeUnit.SECONDS);
         conduit2.registerHandler(ConfigReloadPacket.class, (packet, ack) -> { got.incrementAndGet(); ack.accept(AckResponse.ok()); return null; });
 
-        assertThat(conduit1.sendWithAck(new ConfigReloadPacket("x"), 10_000).get(15, TimeUnit.SECONDS).success()).isTrue();
+        assertThat(conduit1.sendWithAck(new ConfigReloadPacket("x"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS).success()).isTrue();
         assertThat(got.get()).isEqualTo(1);
     }
 
@@ -545,7 +546,7 @@ public abstract class BaseConduitIntegrationTest {
         assertThatThrownBy(() -> notStarted.send(new ChatMessagePacket(UUID.randomUUID(), "x")).get(5, TimeUnit.SECONDS))
                 .isInstanceOf(ExecutionException.class)
                 .hasCauseInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> notStarted.sendWithAck(new ConfigReloadPacket("x"), 5000).get(5, TimeUnit.SECONDS))
+        assertThatThrownBy(() -> notStarted.sendWithAck(new ConfigReloadPacket("x"), Duration.ofSeconds(5)).get(5, TimeUnit.SECONDS))
                 .isInstanceOf(ExecutionException.class)
                 .hasCauseInstanceOf(IllegalStateException.class);
         assertThat(notStarted.metrics().sendFailures()).isEqualTo(2);
@@ -607,10 +608,10 @@ public abstract class BaseConduitIntegrationTest {
         receiver.registerHandler(DataSyncPacket.class, (packet, ack) -> { throw new IllegalStateException("boom"); });
 
         // Unicast, so that only the throwing instance answers.
-        AckResponse ack = conduit1.sendWithAck(new DataSyncPacket("x"), "throwing", 10_000).get(15, TimeUnit.SECONDS);
+        AckResponse ack = conduit1.sendWithAck(new DataSyncPacket("x"), "throwing", Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS);
 
         assertThat(ack.success()).isFalse();
-        assertThat(ack.message()).isEqualTo("boom");
+        assertThat(ack.message()).isEqualTo("Handler failed"); // "boom" stays in the receiver's log
         assertThat(receiver.metrics().handlerFailures()).isEqualTo(1);
     }
 
@@ -623,7 +624,7 @@ public abstract class BaseConduitIntegrationTest {
         AtomicInteger calls = new AtomicInteger();
         receiver.registerHandler(DataSyncPacket.class, (packet, ack) -> { calls.incrementAndGet(); return null; });
 
-        AckResponse ack = conduit1.sendWithAck(new DataSyncPacket("x"), "closed-executor", 10_000).get(15, TimeUnit.SECONDS);
+        AckResponse ack = conduit1.sendWithAck(new DataSyncPacket("x"), "closed-executor", Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS);
 
         assertThat(ack.success()).isFalse();
         assertThat(ack.message()).contains("refused");
@@ -668,7 +669,7 @@ public abstract class BaseConduitIntegrationTest {
         AtomicInteger calls = new AtomicInteger();
         ackSecure(b, calls);
 
-        AckResponse ack = a.sendWithAck(new SecurePacket("v"), 10_000).get(15, TimeUnit.SECONDS);
+        AckResponse ack = a.sendWithAck(new SecurePacket("v"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS);
 
         assertThat(ack.message()).isEqualTo("ok v");
         assertThat(calls.get()).isEqualTo(1);
@@ -685,7 +686,7 @@ public abstract class BaseConduitIntegrationTest {
         AtomicInteger calls = new AtomicInteger();
         ackSecure(b, calls);
 
-        CompletableFuture<AckResponse> ack = forger.sendWithAck(new SecurePacket("forged"), 1500);
+        CompletableFuture<AckResponse> ack = forger.sendWithAck(new SecurePacket("forged"), Duration.ofMillis(1500));
 
         assertThatThrownBy(() -> ack.get(15, TimeUnit.SECONDS)).hasCauseInstanceOf(TimeoutException.class);
         await().atMost(10, TimeUnit.SECONDS).until(() -> b.metrics().refused() == 1);
@@ -701,7 +702,7 @@ public abstract class BaseConduitIntegrationTest {
         AtomicInteger calls = new AtomicInteger();
         ackSecure(b, calls);
 
-        conduit1.sendWithAck(new SecurePacket("plain"), 10_000); // refused or captured: the ACK is not awaited
+        conduit1.sendWithAck(new SecurePacket("plain"), Duration.ofSeconds(10)); // refused or captured: the ACK is not awaited
 
         await().atMost(10, TimeUnit.SECONDS).until(() -> b.metrics().refused() == 1);
         assertThat(calls.get()).isZero();
@@ -718,7 +719,7 @@ public abstract class BaseConduitIntegrationTest {
         AtomicInteger calls = new AtomicInteger();
         ackSecure(b, calls);
 
-        late.sendWithAck(new SecurePacket("old"), 10_000); // refused or captured: the ACK is not awaited
+        late.sendWithAck(new SecurePacket("old"), Duration.ofSeconds(10)); // refused or captured: the ACK is not awaited
 
         await().atMost(10, TimeUnit.SECONDS).until(() -> b.metrics().refused() == 1);
         assertThat(calls.get()).isZero();
@@ -738,7 +739,7 @@ public abstract class BaseConduitIntegrationTest {
         List<byte[]> captured = new CopyOnWriteArrayList<>();
         attacker.subscribe("secure", (ch, data) -> captured.add(data)).get(10, TimeUnit.SECONDS);
 
-        a.sendWithAck(new SecurePacket("once"), 10_000); // refused or captured: the ACK is not awaited
+        a.sendWithAck(new SecurePacket("once"), Duration.ofSeconds(10)); // refused or captured: the ACK is not awaited
         await().atMost(10, TimeUnit.SECONDS).until(() -> calls.get() == 1 && captured.size() == 1);
 
         // Same bytes, same channel: a replay.
@@ -769,7 +770,7 @@ public abstract class BaseConduitIntegrationTest {
         AtomicInteger calls = new AtomicInteger();
         ackSecure(b, calls);
 
-        a.sendWithAck(new SecurePacket("not allowed"), 10_000); // refused or captured: the ACK is not awaited
+        a.sendWithAck(new SecurePacket("not allowed"), Duration.ofSeconds(10)); // refused or captured: the ACK is not awaited
 
         await().atMost(10, TimeUnit.SECONDS).until(() -> b.metrics().refused() == 1);
         assertThat(calls.get()).isZero();
@@ -796,7 +797,7 @@ public abstract class BaseConduitIntegrationTest {
             return null;
         });
 
-        AckResponse ack = a.sendWithAck(new SecurePacket("v"), 10_000).get(15, TimeUnit.SECONDS);
+        AckResponse ack = a.sendWithAck(new SecurePacket("v"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS);
 
         assertThat(ack.message()).isEqualTo("genuine");
         await().atMost(10, TimeUnit.SECONDS).until(() -> a.metrics().refused() == 1);
@@ -816,7 +817,7 @@ public abstract class BaseConduitIntegrationTest {
         Transport spy = rawTransport("prod:");
         List<byte[]> captured = new CopyOnWriteArrayList<>();
         spy.subscribe("secure", (ch, data) -> captured.add(data)).get(10, TimeUnit.SECONDS);
-        a.sendWithAck(new SecurePacket("prod only"), 10_000); // refused or captured: the ACK is not awaited
+        a.sendWithAck(new SecurePacket("prod only"), Duration.ofSeconds(10)); // refused or captured: the ACK is not awaited
         await().atMost(10, TimeUnit.SECONDS).until(() -> captured.size() == 1);
 
         rawTransport("staging:").broadcast("secure", captured.get(0)).get(10, TimeUnit.SECONDS);
@@ -844,7 +845,7 @@ public abstract class BaseConduitIntegrationTest {
             return null;
         });
 
-        AckResponse ack = prod1.sendWithAck(new ConfigReloadPacket("x"), 10_000).get(15, TimeUnit.SECONDS);
+        AckResponse ack = prod1.sendWithAck(new ConfigReloadPacket("x"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS);
 
         assertThat(ack.message()).isEqualTo("prod answers");
         sleepSettle();
@@ -864,7 +865,7 @@ public abstract class BaseConduitIntegrationTest {
 
         conduit1.send(new ChatMessagePacket(UUID.randomUUID(), "1")).get(10, TimeUnit.SECONDS);
         conduit1.send(new ChatMessagePacket(UUID.randomUUID(), "2")).get(10, TimeUnit.SECONDS);
-        CompletableFuture<AckResponse> unanswered = conduit1.sendWithAck(new ConfigReloadPacket("x"), 300);
+        CompletableFuture<AckResponse> unanswered = conduit1.sendWithAck(new ConfigReloadPacket("x"), Duration.ofMillis(300));
         assertThatThrownBy(() -> unanswered.get(15, TimeUnit.SECONDS)).hasCauseInstanceOf(TimeoutException.class);
 
         await().atMost(10, TimeUnit.SECONDS).until(() -> conduit2.metrics().received() == 3);

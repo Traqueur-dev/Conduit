@@ -20,6 +20,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -133,7 +134,7 @@ class RedisTransportTest {
         assertThat(lobby.metrics().sendFailures()).isEqualTo(1);
 
         // What the ACL allows still works, ACK included (reply channel allowed:packets:ack:<id>).
-        assertThat(lobby.sendWithAck(new AllowedPacket("ok"), 10_000).get(15, TimeUnit.SECONDS).message()).isEqualTo("ok");
+        assertThat(lobby.sendWithAck(new AllowedPacket("ok"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS).message()).isEqualTo("ok");
     }
 
     @Test
@@ -161,7 +162,7 @@ class RedisTransportTest {
             });
             pubSub.sync().psubscribe("*");
 
-            assertThat(prod1.sendWithAck(new AllowedPacket("x"), 10_000).get(15, TimeUnit.SECONDS).success()).isTrue();
+            assertThat(prod1.sendWithAck(new AllowedPacket("x"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS).success()).isTrue();
 
             await().atMost(10, TimeUnit.SECONDS).until(() -> seen.contains("prod:conduit-test:ack:p1"));
             assertThat(seen).contains("prod:allowed:events").allMatch(ch -> ch.startsWith("prod:"));

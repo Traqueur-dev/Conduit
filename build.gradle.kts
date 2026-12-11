@@ -41,8 +41,12 @@ subprojects {
             options.encoding = "UTF-8"
         }
 
+        // A published module documents its whole public API: a Javadoc warning fails the build.
+        // The internal packages are not part of the API: the published Javadoc leaves them out.
         tasks.withType<Javadoc>().configureEach {
             options.encoding = "UTF-8"
+            (options as StandardJavadocDocletOptions).addBooleanOption("Werror", true)
+            exclude("**/internal/**")
         }
 
         tasks.named<Jar>("jar") {

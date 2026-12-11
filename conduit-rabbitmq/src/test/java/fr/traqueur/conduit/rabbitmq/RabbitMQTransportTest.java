@@ -19,6 +19,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -168,7 +169,7 @@ class RabbitMQTransportTest {
         assertThat(lobby.metrics().sendFailures()).isEqualTo(1);
 
         // The refusals closed nothing else: what the permissions allow still works, ACK included.
-        assertThat(lobby.sendWithAck(new AllowedPacket("ok"), 10_000).get(15, TimeUnit.SECONDS).message()).isEqualTo("ok");
+        assertThat(lobby.sendWithAck(new AllowedPacket("ok"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS).message()).isEqualTo("ok");
     }
 
     @Test

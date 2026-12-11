@@ -95,6 +95,8 @@ public class RedisTransport implements Transport {
     }
 
     /**
+     * Starts building a transport.
+     *
      * @return a builder
      */
     public static Builder builder() {
@@ -330,6 +332,8 @@ public class RedisTransport implements Transport {
         }
 
         /**
+         * Lets the transport open and own its client, from a configuration.
+         *
          * @param config settings of a client the transport opens and owns
          * @return this builder
          */
@@ -339,6 +343,8 @@ public class RedisTransport implements Transport {
         }
 
         /**
+         * Lets the transport open and own its client, from a Redis URI.
+         *
          * @param uri URI of a client the transport opens and owns
          * @return this builder
          */
@@ -348,6 +354,8 @@ public class RedisTransport implements Transport {
         }
 
         /**
+         * Uses a client the application already opened.
+         *
          * @param client a client the application owns; never closed by the transport
          * @return this builder
          */
@@ -369,6 +377,8 @@ public class RedisTransport implements Transport {
         }
 
         /**
+         * Builds the transport.
+         *
          * @return the transport
          * @throws IllegalStateException unless exactly one of config, uri or client was given
          */

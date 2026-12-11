@@ -153,7 +153,7 @@ Get acknowledgment:
 public record TaskPacket(String task) implements AcknowledgeablePacket {}
 
 new TaskPacket("Process data")
-    .sendWithAck(5000)
+    .sendWithAck(Duration.ofSeconds(5))
     .thenAccept(ack -> {
         if (ack.success()) {
             System.out.println("Task completed!");

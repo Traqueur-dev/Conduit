@@ -3,13 +3,14 @@ package fr.traqueur.conduit.core;
 import fr.traqueur.conduit.compression.Compressor;
 import fr.traqueur.conduit.compression.NoOpCompressor;
 import fr.traqueur.conduit.handler.PacketHandler;
+import fr.traqueur.conduit.internal.HandlerRegistry;
+import fr.traqueur.conduit.internal.PacketEnvelope;
+import fr.traqueur.conduit.internal.PacketRegistry;
+import fr.traqueur.conduit.internal.PacketRegistry.Registration;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
 import fr.traqueur.conduit.packet.Packet;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 import fr.traqueur.conduit.packet.TargetablePacket;
-import fr.traqueur.conduit.registry.HandlerRegistry;
-import fr.traqueur.conduit.registry.PacketRegistry;
-import fr.traqueur.conduit.registry.PacketRegistry.Registration;
 import fr.traqueur.conduit.security.EnvelopeSigner;
 import fr.traqueur.conduit.security.EnvelopeVerifier;
 import fr.traqueur.conduit.security.EnvelopeVerifier.Verdict;
@@ -48,7 +49,7 @@ import java.util.function.Consumer;
  * <p>Instances built normally are kept in a static registry: the first becomes the default one
  * ({@link #getInstance()}), used by the default methods of {@link Packet}, and each can be found
  * by name ({@link #getInstance(String)}). An instance built
- * {@linkplain ConduitBuilder#unregistered() unregistered} stays out of that registry.</p>
+ * {@linkplain Builder#unregistered() unregistered} stays out of that registry.</p>
  *
  * <p>Packet types and handlers may be registered and removed at any time, before or after
  * {@link #start()}, concurrently with reception. Channels are reference-counted: a custom channel
@@ -60,7 +61,7 @@ import java.util.function.Consumer;
  * ran: one that does not know the type, has no handler or cannot decode the packet stays silent,
  * so it can never answer before the instance that does the work.</p>
  *
- * <p>Threads: handlers run on the {@linkplain ConduitBuilder#handlerExecutor(Executor) handler
+ * <p>Threads: handlers run on the {@linkplain Builder#handlerExecutor(Executor) handler
  * executor}, by default a single thread owned by this instance, never the transport's I/O
  * thread. The futures returned by {@code send*} complete on a transport thread (or, for an ACK
  * timeout, on the JDK's delay thread): continue on your own thread with
@@ -112,7 +113,7 @@ public class Conduit {
     private final BiConsumer<String, byte[]> broadcastHandler = (ch, data) -> handleIncoming(ch, data, true);
     private final BiConsumer<String, byte[]> unicastHandler = (ch, data) -> handleIncoming(ch, data, false);
 
-    private Conduit(ConduitBuilder b, String registryKey) {
+    private Conduit(Builder b, String registryKey) {
         this.transport = b.transport;
         this.serializer = b.serializer;
         this.compressor = b.compressor;
@@ -143,7 +144,7 @@ public class Conduit {
     }
 
     /**
-     * Gets the default instance: the first one built without {@link ConduitBuilder#unregistered()}.
+     * Gets the default instance: the first one built without {@link Builder#unregistered()}.
      *
      * @return the default instance
      * @throws IllegalStateException if there is none
@@ -161,7 +162,7 @@ public class Conduit {
     /**
      * Gets a named instance.
      *
-     * @param name the name given with {@link ConduitBuilder#name(String)}, or else the instance id
+     * @param name the name given with {@link Builder#name(String)}, or else the instance id
      * @return the instance
      * @throws IllegalArgumentException if no instance has that name
      */
@@ -317,13 +318,13 @@ public class Conduit {
     public CompletableFuture<Void> send(Packet packet) {
         Objects.requireNonNull(packet, "packet");
         if (packet instanceof TargetablePacket && packet instanceof AcknowledgeablePacket) {
-            throw unsupported(packet, "send()", "sendWithAck(packet, targetId, timeoutMs)");
+            throw unsupported(packet, "send()", "sendWithAck(packet, targetId, timeout)");
         }
         if (packet instanceof TargetablePacket) {
             throw unsupported(packet, "send()", "sendTo(packet, targetId)");
         }
         if (packet instanceof AcknowledgeablePacket) {
-            throw unsupported(packet, "send()", "sendWithAck(packet, timeoutMs)");
+            throw unsupported(packet, "send()", "sendWithAck(packet, timeout)");
         }
         return publish(packet, null, null);
     }
@@ -343,7 +344,7 @@ public class Conduit {
         Objects.requireNonNull(packet, "packet");
         Objects.requireNonNull(targetId, "targetId");
         if (packet instanceof AcknowledgeablePacket) {
-            throw unsupported(packet, "sendTo()", "sendWithAck(packet, targetId, timeoutMs)");
+            throw unsupported(packet, "sendTo()", "sendWithAck(packet, targetId, timeout)");
         }
         return publish(packet, targetId, null);
     }
@@ -351,19 +352,21 @@ public class Conduit {
     /**
      * Broadcasts a packet and waits for the first acknowledgment.
      *
-     * @param packet    the packet
-     * @param timeoutMs how long to wait for the acknowledgment
+     * @param packet  the packet
+     * @param timeout how long to wait for the acknowledgment, strictly positive
      * @return a future of the acknowledgment; fails as {@link #send(Packet)} does, or with a
      *         {@link TimeoutException} if no acknowledgment arrived in time
      * @throws UnsupportedOperationException for a {@link TargetableAcknowledgeablePacket}, which is
      *                                       never broadcast
+     * @throws IllegalArgumentException      if the timeout is zero or negative
      */
-    public CompletableFuture<AckResponse> sendWithAck(AcknowledgeablePacket packet, long timeoutMs) {
+    public CompletableFuture<AckResponse> sendWithAck(AcknowledgeablePacket packet, Duration timeout) {
         Objects.requireNonNull(packet, "packet");
+        requirePositive(timeout);
         if (packet instanceof TargetablePacket) {
-            throw unsupported(packet, "a broadcast sendWithAck()", "sendWithAck(packet, targetId, timeoutMs)");
+            throw unsupported(packet, "a broadcast sendWithAck()", "sendWithAck(packet, targetId, timeout)");
         }
-        return publishWithAck(packet, null, timeoutMs);
+        return publishWithAck(packet, null, timeout);
     }
 
     /**
@@ -371,13 +374,22 @@ public class Conduit {
      *
      * @param packet    the packet
      * @param targetId  the target instance id
-     * @param timeoutMs how long to wait for the acknowledgment
-     * @return a future, as for {@link #sendWithAck(AcknowledgeablePacket, long)}
+     * @param timeout   how long to wait for the acknowledgment, strictly positive
+     * @return a future, as for {@link #sendWithAck(AcknowledgeablePacket, Duration)}
+     * @throws IllegalArgumentException if the timeout is zero or negative
      */
-    public CompletableFuture<AckResponse> sendWithAck(TargetableAcknowledgeablePacket packet, String targetId, long timeoutMs) {
+    public CompletableFuture<AckResponse> sendWithAck(TargetableAcknowledgeablePacket packet, String targetId, Duration timeout) {
         Objects.requireNonNull(packet, "packet");
         Objects.requireNonNull(targetId, "targetId");
-        return publishWithAck(packet, targetId, timeoutMs);
+        requirePositive(timeout);
+        return publishWithAck(packet, targetId, timeout);
+    }
+
+    private static void requirePositive(Duration timeout) {
+        Objects.requireNonNull(timeout, "timeout");
+        if (timeout.isZero() || timeout.isNegative()) {
+            throw new IllegalArgumentException("timeout must be positive: " + timeout);
+        }
     }
 
     private static UnsupportedOperationException unsupported(Packet packet, String method, String instead) {
@@ -425,7 +437,7 @@ public class Conduit {
         return result;
     }
 
-    private CompletableFuture<AckResponse> publishWithAck(Packet packet, String targetId, long timeoutMs) {
+    private CompletableFuture<AckResponse> publishWithAck(Packet packet, String targetId, Duration timeout) {
         String packetId = UUID.randomUUID().toString();
         Registration registration = packetRegistry.byClass(packet.getClass());
         String wire = registration != null ? registration.wireName() : null;
@@ -436,10 +448,16 @@ public class Conduit {
             pendingAcks.remove(packetId);
             if (error instanceof TimeoutException) {
                 metrics.recordAckTimeout(wire);
-                LOGGER.debug("ACK for {} ({}) timed out after {} ms", wire, packetId, timeoutMs);
+                LOGGER.debug("ACK for {} ({}) timed out after {}", wire, packetId, timeout);
             }
         });
-        future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS);
+        long nanos;
+        try {
+            nanos = timeout.toNanos();
+        } catch (ArithmeticException tooLong) { // beyond ~292 years: as good as never
+            nanos = Long.MAX_VALUE;
+        }
+        future.orTimeout(nanos, TimeUnit.NANOSECONDS);
         publish(packet, targetId, packetId).whenComplete((v, error) -> {
             if (error != null) {
                 future.completeExceptionally(error);
@@ -555,19 +573,19 @@ public class Conduit {
 
     // ===== Accessors =====
 
-    /** @return this instance id, the unicast address of this instance */
+    /** {@return this instance id, the unicast address of this instance} */
     public String instanceId() { return instanceId; }
 
-    /** @return the default channel */
+    /** {@return the default channel} */
     public String defaultChannel() { return defaultChannel; }
 
-    /** @return the transport */
+    /** {@return the transport} */
     public Transport transport() { return transport; }
 
-    /** @return the counters of this instance */
+    /** {@return the counters of this instance} */
     public ConduitMetrics metrics() { return metrics; }
 
-    /** @return whether {@link #start()} completed and {@link #shutdown()} was not called */
+    /** {@return whether {@link #start()} completed and {@link #shutdown()} was not called} */
     public boolean isStarted() { return started; }
 
     // ===== Reception =====
@@ -645,7 +663,7 @@ public class Conduit {
                 LOGGER.warn("Cannot decode packet '{}' from {} (further failures from this sender muted for a minute)",
                         wire, envelope.senderId(), e);
             }
-            answerUnhandled(envelope, "Cannot decode packet: " + e.getMessage());
+            answerUnhandled(envelope, "Cannot decode packet"); // the cause stays in the local log
             return;
         }
         metrics.recordReceived(wire);
@@ -701,7 +719,7 @@ public class Conduit {
                     Throwable cause = unwrap(error);
                     metrics.recordHandlerFailure(wire);
                     LOGGER.warn("Handler for packet '{}' failed", wire, cause);
-                    sendAck(envelope, AckResponse.fail(String.valueOf(cause.getMessage())));
+                    sendAck(envelope, AckResponse.fail("Handler failed")); // the cause stays in the local log
                 } else if (!found) {
                     LOGGER.debug("No handler for packet '{}'", wire);
                     answerUnhandled(envelope, "No handler registered");
@@ -855,14 +873,14 @@ public class Conduit {
      *
      * @return a new builder
      */
-    public static ConduitBuilder builder() {
-        return new ConduitBuilder();
+    public static Builder builder() {
+        return new Builder();
     }
 
     /**
      * Builder of {@link Conduit}.
      */
-    public static class ConduitBuilder {
+    public static class Builder {
 
         private Transport transport;
         private Serializer serializer = new JsonSerializer();
@@ -878,7 +896,7 @@ public class Conduit {
         private Duration maxClockSkew = Duration.ofSeconds(30);
         private Clock clock = Clock.systemUTC();
 
-        private ConduitBuilder() {
+        private Builder() {
         }
 
         /**
@@ -887,7 +905,7 @@ public class Conduit {
          * @param transport the transport
          * @return this builder
          */
-        public ConduitBuilder transport(Transport transport) {
+        public Builder transport(Transport transport) {
             this.transport = transport;
             return this;
         }
@@ -898,7 +916,7 @@ public class Conduit {
          * @param serializer the serializer
          * @return this builder
          */
-        public ConduitBuilder serializer(Serializer serializer) {
+        public Builder serializer(Serializer serializer) {
             this.serializer = serializer;
             return this;
         }
@@ -909,7 +927,7 @@ public class Conduit {
          * @param compressor the compressor
          * @return this builder
          */
-        public ConduitBuilder compressor(Compressor compressor) {
+        public Builder compressor(Compressor compressor) {
             this.compressor = compressor;
             return this;
         }
@@ -921,7 +939,7 @@ public class Conduit {
          * @param defaultChannel the default channel
          * @return this builder
          */
-        public ConduitBuilder defaultChannel(String defaultChannel) {
+        public Builder defaultChannel(String defaultChannel) {
             this.defaultChannel = defaultChannel;
             return this;
         }
@@ -932,7 +950,7 @@ public class Conduit {
          * @param instanceId the instance id
          * @return this builder
          */
-        public ConduitBuilder instanceId(String instanceId) {
+        public Builder instanceId(String instanceId) {
             this.instanceId = instanceId;
             return this;
         }
@@ -944,7 +962,7 @@ public class Conduit {
          * @param name the registry name
          * @return this builder
          */
-        public ConduitBuilder name(String name) {
+        public Builder name(String name) {
             this.name = name;
             return this;
         }
@@ -957,7 +975,7 @@ public class Conduit {
          *
          * @return this builder
          */
-        public ConduitBuilder unregistered() {
+        public Builder unregistered() {
             this.unregistered = true;
             return this;
         }
@@ -968,7 +986,7 @@ public class Conduit {
          *
          * @return this builder
          */
-        public ConduitBuilder requireWireNames() {
+        public Builder requireWireNames() {
             this.requireWireNames = true;
             return this;
         }
@@ -989,7 +1007,7 @@ public class Conduit {
          * @param handlerExecutor the executor
          * @return this builder
          */
-        public ConduitBuilder handlerExecutor(Executor handlerExecutor) {
+        public Builder handlerExecutor(Executor handlerExecutor) {
             this.handlerExecutor = Objects.requireNonNull(handlerExecutor, "handlerExecutor");
             return this;
         }
@@ -1000,7 +1018,7 @@ public class Conduit {
          * @param signer the signer
          * @return this builder
          */
-        public ConduitBuilder signer(EnvelopeSigner signer) {
+        public Builder signer(EnvelopeSigner signer) {
             this.signer = signer;
             return this;
         }
@@ -1013,7 +1031,7 @@ public class Conduit {
          * @param verifier the verifier
          * @return this builder
          */
-        public ConduitBuilder verifier(EnvelopeVerifier verifier) {
+        public Builder verifier(EnvelopeVerifier verifier) {
             this.verifier = verifier;
             return this;
         }
@@ -1026,7 +1044,7 @@ public class Conduit {
          * @param maxClockSkew the tolerance
          * @return this builder
          */
-        public ConduitBuilder maxClockSkew(Duration maxClockSkew) {
+        public Builder maxClockSkew(Duration maxClockSkew) {
             this.maxClockSkew = maxClockSkew;
             return this;
         }
@@ -1037,7 +1055,7 @@ public class Conduit {
          * @param clock the clock
          * @return this builder
          */
-        public ConduitBuilder clock(Clock clock) {
+        public Builder clock(Clock clock) {
             this.clock = clock;
             return this;
         }

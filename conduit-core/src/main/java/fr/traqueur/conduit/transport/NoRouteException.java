@@ -13,6 +13,8 @@ package fr.traqueur.conduit.transport;
 public class NoRouteException extends RuntimeException {
 
     /**
+     * Creates the exception for a target that does not listen on a channel.
+     *
      * @param channel  the logical channel
      * @param targetId the target instance id
      */

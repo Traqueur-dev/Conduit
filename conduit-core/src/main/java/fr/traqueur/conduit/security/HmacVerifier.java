@@ -1,6 +1,5 @@
 package fr.traqueur.conduit.security;
 
-import fr.traqueur.conduit.core.PacketEnvelope;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -33,6 +32,8 @@ public final class HmacVerifier implements EnvelopeVerifier {
     }
 
     /**
+     * Creates a verifier of HMAC-SHA256 signatures.
+     *
      * @param secrets the known keys, {@code keyId → secret} (copied)
      * @return the verifier
      */
@@ -41,7 +42,7 @@ public final class HmacVerifier implements EnvelopeVerifier {
     }
 
     @Override
-    public Verdict verify(String keyId, byte[] data, byte[] signature, PacketEnvelope envelope) {
+    public Verdict verify(String keyId, byte[] data, byte[] signature, Envelope envelope) {
         ThreadLocal<Mac> mac = macs.get(keyId);
         if (mac == null) {
             return Verdict.refuse("unknown key id " + keyId);

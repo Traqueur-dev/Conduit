@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- **ACK timeouts are a `Duration`.** `Conduit.sendWithAck(packet, Duration)`,
+  `sendWithAck(packet, targetId, Duration)`, and the packet default methods
+  `sendWithAck(Duration)` and `sendWithAck(targetId, Duration)` replace the `long timeoutMs`
+  overloads. A zero or negative timeout throws an `IllegalArgumentException` before anything is
+  sent.
+- **`Conduit.ConduitBuilder` is renamed `Conduit.Builder`.** `Conduit.builder()` is unchanged.
+- **The envelope codec and the registries are internal.** `PacketEnvelope` (its factories,
+  `encode`, `decode`, `MalformedEnvelopeException`), `PacketRegistry` and `HandlerRegistry` move
+  to `fr.traqueur.conduit.internal`, which is not part of the API and not in the Javadoc.
+  `EnvelopeVerifier.verify` and `EnvelopePolicy.check` now receive a read-only
+  `fr.traqueur.conduit.security.Envelope`: `packetId()`, `timestamp()`, `senderId()`,
+  `namespace()`, `channel()`, `target()`, `wireName()`, `requiresAck()`, `replyChannel()`,
+  `isAckResponse()`, `ackId()`, `keyId()`. The payload is no longer reachable from a policy; the
+  verifier still gets the signed bytes and the signature as arguments. A policy written as a
+  lambda that only uses these accessors compiles unchanged.
+- **A NACK no longer carries the receiver's exception messages.** When a handler throws, the
+  sender gets `Handler failed` instead of the exception's message; when the payload cannot be
+  decoded, `Cannot decode packet` without the decoder's message. The cause is still logged by
+  the receiver. A handler that wants to send a reason back answers with
+  `AckResponse.fail(reason)`.
+
 ### Added
 
 - The MIT license is now in a `LICENSE` file (the README already announced it, but the repository
@@ -22,6 +45,7 @@
   does not use through Conduit: with the 3.0.0 BOM, an application on `conduit-rabbitmq` that
   used Lettuce 6.8.1 for its own needs was moved to Lettuce 7.8.0; it now keeps 6.8.1. Each
   transport module still depends on the client version it is built and tested with.
+- The Javadoc documents every public element and the build fails on a Javadoc warning.
 - The build uses Gradle 9.9 and compiles with `--release 21`, so the bytecode and the JDK API
   used are those of Java 21 whatever JDK runs the build.
 

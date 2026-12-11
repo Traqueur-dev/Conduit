@@ -6,6 +6,7 @@ import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 import fr.traqueur.conduit.redis.RedisConfig;
 import fr.traqueur.conduit.redis.RedisTransport;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -77,7 +78,7 @@ public class LoadBalancingExample {
             System.out.println("Assigning task " + taskId + " to " + targetWorker);
 
             WorkTaskPacket task = new WorkTaskPacket(taskId, "Sample workload " + taskId);
-            CompletableFuture<AckResponse> future = task.sendWithAck(targetWorker, 10000);
+            CompletableFuture<AckResponse> future = task.sendWithAck(targetWorker, Duration.ofSeconds(10));
 
             futures.add(future);
         }
