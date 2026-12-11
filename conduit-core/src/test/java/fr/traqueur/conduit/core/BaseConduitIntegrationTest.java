@@ -28,6 +28,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -628,6 +629,87 @@ public abstract class BaseConduitIntegrationTest {
         assertThat(receiver.metrics().handlerFailures()).isEqualTo(1);
     }
 
+    // ===== Limits =====
+
+    @Test
+    @DisplayName("A packet over maxEnvelopeBytes is not sent: the future fails and nothing arrives")
+    void oversizedPacketIsNotSent() throws Exception {
+        Conduit small = started(builder("small-sender").maxEnvelopeBytes(1024));
+        AtomicInteger received = new AtomicInteger();
+        conduit2.registerHandler(ChatMessagePacket.class, packet -> { received.incrementAndGet(); });
+
+        Throwable failure = catchThrowable(() ->
+                small.send(new ChatMessagePacket(UUID.randomUUID(), "x".repeat(2000))).get(10, TimeUnit.SECONDS));
+
+        assertThat(failure).isInstanceOf(ExecutionException.class).cause()
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("Packet 'ChatMessagePacket' is ")
+                .hasMessageEndingWith(" bytes once encoded, over maxEnvelopeBytes (1024)");
+        assertThat(small.metrics().sendFailures()).isEqualTo(1);
+        small.send(new ChatMessagePacket(UUID.randomUUID(), "fits")).get(10, TimeUnit.SECONDS);
+        await().atMost(10, TimeUnit.SECONDS).until(() -> received.get() == 1);
+    }
+
+    @Test
+    @DisplayName("An envelope over maxEnvelopeBytes is refused before decoding")
+    void oversizedEnvelopeIsRefused() throws Exception {
+        Conduit small = started(builder("small-receiver").maxEnvelopeBytes(1024));
+        AtomicInteger calls = new AtomicInteger();
+        small.registerHandler(ChatMessagePacket.class, packet -> { calls.incrementAndGet(); });
+
+        conduit1.send(new ChatMessagePacket(UUID.randomUUID(), "x".repeat(2000))).get(10, TimeUnit.SECONDS);
+        await().atMost(10, TimeUnit.SECONDS).until(() -> small.metrics().refused() == 1);
+        conduit1.send(new ChatMessagePacket(UUID.randomUUID(), "fits")).get(10, TimeUnit.SECONDS);
+        await().atMost(10, TimeUnit.SECONDS).until(() -> calls.get() == 1);
+
+        assertThat(small.metrics().received()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A reply over maxEnvelopeBytes is answered with HANDLER_FAILED")
+    void oversizedReplyIsAHandlerFailure() throws Exception {
+        Conduit small = started(builder("small-answerer").maxEnvelopeBytes(1024));
+        small.registerHandler(DataSyncPacket.class, (packet, reply) -> reply.ok("x".repeat(2000)));
+
+        AckException failure = ackFailure(conduit1.sendWithAck(new DataSyncPacket("x"), "small-answerer", Duration.ofSeconds(10)));
+
+        assertThat(failure.reason()).isEqualTo(AckException.Reason.HANDLER_FAILED);
+        assertThat(small.metrics().handlerFailures()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Beyond maxPendingHandlers, a packet is rejected, counted and NACKed, and the queue drains")
+    void fullHandlerQueueRejects() throws Exception {
+        Conduit busy = started(builder("busy").maxPendingHandlers(2).handlerExecutor(singleThread("busy-handler")));
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch firstStarted = new CountDownLatch(1);
+        List<String> handled = new CopyOnWriteArrayList<>();
+        busy.registerHandler(DataSyncPacket.class, (packet, reply) -> {
+            firstStarted.countDown();
+            release.await();
+            handled.add(packet.data());
+            reply.ok(packet.data());
+        });
+
+        CompletableFuture<String> first = conduit1.sendWithAck(new DataSyncPacket("1"), "busy", Duration.ofSeconds(20));
+        assertThat(firstStarted.await(10, TimeUnit.SECONDS)).isTrue();
+        CompletableFuture<String> second = conduit1.sendWithAck(new DataSyncPacket("2"), "busy", Duration.ofSeconds(20));
+        CompletableFuture<String> third = conduit1.sendWithAck(new DataSyncPacket("3"), "busy", Duration.ofSeconds(20));
+        await().atMost(10, TimeUnit.SECONDS).until(() -> busy.metrics().pendingHandlers() == 2);
+
+        AckException failure = ackFailure(conduit1.sendWithAck(new DataSyncPacket("4"), "busy", Duration.ofSeconds(10)));
+        assertThat(failure.reason()).isEqualTo(AckException.Reason.REJECTED);
+        assertThat(failure).hasMessage("busy rejected 'DataSyncPacket': overloaded");
+        assertThat(busy.metrics().rejected()).isEqualTo(1);
+        assertThat(busy.metrics().byWire().get("DataSyncPacket").rejected()).isEqualTo(1);
+
+        release.countDown();
+        assertThat(CompletableFuture.allOf(first, second, third).thenApply(v -> List.of(first.join(), second.join(), third.join()))
+                .get(15, TimeUnit.SECONDS)).containsExactly("1", "2", "3");
+        assertThat(handled).containsExactly("1", "2", "3");
+        assertThat(busy.metrics().pendingHandlers()).isZero();
+    }
+
     @Test
     @DisplayName("A closed executor drops the packet, NACKs it, and nothing reaches the transport")
     void closedExecutorDropsAndNacks() throws Exception {
@@ -641,7 +723,9 @@ public abstract class BaseConduitIntegrationTest {
 
         assertThat(failure.reason()).isEqualTo(AckException.Reason.REJECTED);
         assertThat(calls.get()).isZero();
-        assertThat(receiver.metrics().handlerFailures()).isEqualTo(1);
+        assertThat(receiver.metrics().rejected()).isEqualTo(1);
+        assertThat(receiver.metrics().handlerFailures()).isZero();
+        assertThat(receiver.metrics().pendingHandlers()).isZero();
         // The transport survived: the next packet still arrives on another instance.
         AtomicInteger later = new AtomicInteger();
         conduit2.registerHandler(ChatMessagePacket.class, packet -> { later.incrementAndGet(); });

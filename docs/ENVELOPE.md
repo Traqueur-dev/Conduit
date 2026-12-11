@@ -30,9 +30,10 @@ length of `-1` means `null`. `bytes` is an `int32` length followed by the bytes.
 | `signature`    | `bytes` | signed only: signature of every byte above, from `version` to `payload` |
 
 ACK statuses: `0` reply, `1` handler failed, `2` no handler, `3` unknown type, `4` cannot decode,
-`5` rejected by the handler executor, `6` refused by the handler (with `message`). The sender
-turns a non-zero status into an `AckException` with the matching `reason()`; an unknown status
-is refused like any malformed envelope. The reply is serialized with the reply type the packet
+`5` rejected because the receiver is overloaded (too many packets waiting for their handler, or
+the handler executor refused it), `6` refused by the handler (with `message`). The sender turns
+a non-zero status into an `AckException` with the matching `reason()`; an unknown status is
+refused like any malformed envelope. The reply is serialized with the reply type the packet
 declares, which both sides read from the packet class.
 
 An envelope has no free-form metadata. Transports no longer write anything into it, so every byte

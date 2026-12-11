@@ -72,6 +72,11 @@
 - **`JsonSerializer` writes a slightly different JSON.** Null fields are written (`"clan":null`)
   instead of omitted, `byte[]` is a Base64 string instead of an array of numbers, and an integral
   number read into an `Object` (in a `Map<String, Object>`) is a `Long` instead of a `Double`.
+- **Packets over 1 MiB are neither sent nor read by default** (`maxEnvelopeBytes`), and at most
+  10,000 received packets wait for their handler (`maxPendingHandlers`); beyond, a packet is
+  rejected instead of queued. Both limits can be raised, or removed with `Integer.MAX_VALUE`.
+- **A packet the handler executor refuses is counted in `ConduitMetrics.rejected()`**, no longer
+  in `handlerFailures()`. `ConduitMetrics.Counts` gains a `rejected` component.
 
 ### Added
 
@@ -96,6 +101,12 @@
   conduit runs, and an adapter registered this way replaces the built-in one for its type.
 - [docs/SERIALIZATION.md](docs/SERIALIZATION.md): supported types, custom adapters,
   polymorphism, evolving a packet across versions, and another serializer (Jackson).
+- Limits against floods and oversized messages: `Builder.maxEnvelopeBytes(int)` (1 MiB by
+  default) and `Builder.maxPendingHandlers(int)` (10,000 by default, whatever the handler
+  executor), with `ConduitMetrics.rejected()` and the gauge `ConduitMetrics.pendingHandlers()`.
+  A packet too large fails its future before anything is sent; an envelope too large is refused
+  before it is decoded; a reply too large is answered with `HANDLER_FAILED`. Reception never
+  blocks the transport.
 
 ### Changed
 

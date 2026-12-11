@@ -16,7 +16,7 @@ public final class AckException extends RuntimeException {
      * Why there is no reply.
      */
     public enum Reason {
-        /** The handler threw before replying, or its reply could not be serialized. */
+        /** The handler threw before replying, or its reply could not be serialized or was too large. */
         HANDLER_FAILED((byte) 1),
         /** The receiver knows the packet type but has no handler for it. */
         NO_HANDLER((byte) 2),
@@ -24,7 +24,7 @@ public final class AckException extends RuntimeException {
         UNKNOWN_TYPE((byte) 3),
         /** The receiver could not decode the packet. */
         CANNOT_DECODE((byte) 4),
-        /** The receiver's handler executor refused the packet. */
+        /** The receiver could not take the packet now: too many packets waited for their handler, or its handler executor refused it. */
         REJECTED((byte) 5),
         /** The handler refused the packet, with a reason ({@link AckException#refusal()}). */
         REFUSED((byte) 6),
@@ -83,7 +83,7 @@ public final class AckException extends RuntimeException {
             case NO_HANDLER -> responder + " has no handler for '" + wire + "'";
             case UNKNOWN_TYPE -> responder + " does not know the packet type '" + wire + "'";
             case CANNOT_DECODE -> responder + " could not decode '" + wire + "'";
-            case REJECTED -> "The handler executor of " + responder + " refused '" + wire + "'";
+            case REJECTED -> responder + " rejected '" + wire + "': overloaded";
             case REFUSED -> responder + " refused '" + wire + "': " + refusal;
             case INVALID_REPLY -> "The reply of " + responder + " to '" + wire + "' could not be decoded";
         };

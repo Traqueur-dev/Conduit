@@ -360,4 +360,14 @@ class ConduitUnitTest {
         asker.shutdown();
         fake.close();
     }
+
+    @Test
+    @DisplayName("The limits must be positive")
+    void limitsMustBePositive() {
+        assertThatThrownBy(() -> Conduit.builder().maxEnvelopeBytes(0))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("maxEnvelopeBytes must be positive: 0");
+        assertThatThrownBy(() -> Conduit.builder().maxPendingHandlers(-1))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("maxPendingHandlers must be positive: -1");
+    }
+
 }

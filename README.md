@@ -229,7 +229,7 @@ the request time out.
 
 When there is no reply, the future fails with an `AckException` whose `reason()` says why:
 `REFUSED` (with the handler's `refusal()`), `HANDLER_FAILED`, `NO_HANDLER`, `UNKNOWN_TYPE`,
-`CANNOT_DECODE`, `REJECTED` (by the handler executor) or `INVALID_REPLY` (the sender could not
+`CANNOT_DECODE`, `REJECTED` (the receiver is overloaded, see [Limits](#limits)) or `INVALID_REPLY` (the sender could not
 decode the reply). A timeout fails it with a `TimeoutException`.
 
 A broadcast with ACK completes with the first answer, and only instances whose handler ran
@@ -427,7 +427,32 @@ order of reception, with every transport, and a handler may block (even on
 `sendWithAck(...).join()`) without stalling reception. Pass the server's main-thread executor to
 touch the game from handlers. `Runnable::run` runs handlers on the transport thread: fastest, but
 a blocking handler then stalls all reception. A refused task drops the packet: it is logged,
-counted, and NACKed if it was sent to this instance with an ACK request.
+counted in `rejected()`, and NACKed if it was sent to this instance with an ACK request.
+
+### Limits
+
+```java
+Conduit.builder()
+    .transport(transport)
+    .maxEnvelopeBytes(256 * 1024)  // default: 1 MiB
+    .maxPendingHandlers(1_000)     // default: 10,000
+    .build();
+```
+
+- **`maxEnvelopeBytes`**: the largest envelope (header, signature and compressed payload) an
+  instance sends or reads. A larger packet is not sent: the future fails with an
+  `IllegalArgumentException` ("Packet 'Chat' is 2169 bytes once encoded, over maxEnvelopeBytes
+  (1024)"). A larger envelope received is refused before it is decoded. A reply that would be
+  larger is answered with `HANDLER_FAILED`. The default, 1 MiB, is also the default limit of a
+  NATS server. Give every instance of a bus the same limit.
+- **`maxPendingHandlers`**: how many received packets may wait for their handler, on any
+  executor. Beyond, a packet is rejected instead of queued: dropped, counted in `rejected()`,
+  logged at most once a minute per sender, and answered with `REJECTED` if it was sent to this
+  instance with an ACK request. Reception never blocks the transport, so a slow handler or a
+  flood cannot freeze an instance or exhaust its memory. `metrics().pendingHandlers()` tells how
+  many packets wait now.
+
+`Integer.MAX_VALUE` removes a limit.
 
 ### Signed Envelopes
 
@@ -449,8 +474,9 @@ refused by the policy. ACKs are signed too. The exact format and the order of th
 ```java
 ConduitMetrics m = conduit.metrics();
 m.sent(); m.received(); m.sendFailures(); m.handlerFailures();
-m.refused(); m.ackTimeouts(); m.unknownType();
-m.byWire(); // Map<String, Counts>, per registered wire name
+m.rejected(); m.refused(); m.ackTimeouts(); m.unknownType();
+m.pendingHandlers(); // packets waiting for their handler, now
+m.byWire();          // Map<String, Counts>, per registered wire name
 ```
 
 ### Instances Outside the Registry
