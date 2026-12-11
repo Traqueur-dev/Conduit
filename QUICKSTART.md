@@ -231,7 +231,7 @@ implementation 'fr.traqueur.conduit:conduit-redis:3.0.0'
 
 ## Support
 
-- [GitHub Issues](https://github.com/your-repo/conduit/issues)
+- [GitHub Issues](https://github.com/Traqueur-dev/Conduit/issues)
 - [Main Documentation](README.md)
 
 Happy messaging! 🚀

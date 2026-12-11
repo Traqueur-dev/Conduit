@@ -38,11 +38,11 @@ Complete documentation for the Conduit messaging library.
 
 ### Developer Guides
 
-- **CLAUDE.md** - Architecture and development guide
+- **CONTRIBUTING.md** - Development setup and contribution guide
   - Build commands
   - Testing strategy
-  - Implementation notes
-  - CI/CD information
+  - Branches, pull requests and commit messages
+- **SECURITY.md** - How to report a vulnerability
 
 ### API Reference
 
@@ -110,8 +110,8 @@ Complete documentation for the Conduit messaging library.
 | Enable compression        | [README.md#compression](README.md#compression)                       |
 | Configure Redis           | [README.md#redis](README.md#redis)                                   |
 | Configure RabbitMQ        | [README.md#rabbitmq](README.md#rabbitmq)                             |
-| Build from source         | [CLAUDE.md](CLAUDE.md)                                               |
-| Run tests                 | [CLAUDE.md](CLAUDE.md)                                               |
+| Build from source         | [CONTRIBUTING.md](CONTRIBUTING.md#development-setup)                 |
+| Run tests                 | [CONTRIBUTING.md](CONTRIBUTING.md#development-setup)                 |
 
 ### By Use Case
 
@@ -183,7 +183,7 @@ Output: `build/docs/javadoc/index.html`
 
 ## Contributing
 
-See main [README.md](README.md#contributing) for contribution guidelines.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 

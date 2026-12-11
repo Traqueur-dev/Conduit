@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The MIT license is now in a `LICENSE` file (the README already announced it, but the repository
+  had no license text).
+- `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct, and issue and pull request templates.
+
 ## 3.0.0 — 2026-12-10
 
 A major version: behaviours change, the send methods only accept the packets whose interface
