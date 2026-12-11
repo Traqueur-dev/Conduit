@@ -14,9 +14,11 @@
 
 - **The Maven groupId is now `dev.traqueur.conduit`** (it was `fr.traqueur.conduit`), and the
   artifacts will be published on Maven Central only.
-- **`conduit-bom` only aligns Conduit's own modules.** It no longer imposes versions of Gson,
-  SLF4J, Lettuce, the RabbitMQ client or jnats: an application that imports it keeps the
-  versions it chose for those libraries.
+- **`conduit-bom` only aligns Conduit's own modules.** It no longer constrains Gson, SLF4J,
+  Lettuce, the RabbitMQ client or jnats. Importing it used to change libraries the application
+  does not use through Conduit: with the 3.0.0 BOM, an application on `conduit-rabbitmq` that
+  used Lettuce 6.8.1 for its own needs was moved to Lettuce 7.8.0; it now keeps 6.8.1. Each
+  transport module still depends on the client version it is built and tested with.
 - The build uses Gradle 9.9 and compiles with `--release 21`, so the bytecode and the JDK API
   used are those of Java 21 whatever JDK runs the build.
 
