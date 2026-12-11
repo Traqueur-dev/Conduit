@@ -3,7 +3,8 @@ dependencies {
     api("org.slf4j:slf4j-api:2.0.17")
 }
 
-val testJar by tasks.registering(Jar::class) {
+// The shared transport suite (BaseConduitIntegrationTest), for the transport modules' tests.
+val testJar = tasks.register<Jar>("testJar") {
     archiveClassifier.set("tests")
     from(sourceSets.test.get().output)
 }

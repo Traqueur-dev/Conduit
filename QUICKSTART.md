@@ -4,15 +4,15 @@ Get up and running with Conduit in 5 minutes!
 
 ## Step 1: Add Dependencies
 
-**Recommended — with BOM** (manages all versions centrally):
+**Recommended — with BOM** (keeps the Conduit modules on one version):
 
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation(platform("fr.traqueur.conduit:conduit-bom:3.0.0"))
-    implementation("fr.traqueur.conduit:conduit-redis")      // Redis transport
+    implementation(platform("dev.traqueur.conduit:conduit-bom:4.0.0"))
+    implementation("dev.traqueur.conduit:conduit-redis")      // Redis transport
     // OR
-    // implementation("fr.traqueur.conduit:conduit-rabbitmq") // RabbitMQ transport
+    // implementation("dev.traqueur.conduit:conduit-rabbitmq") // RabbitMQ transport
 }
 ```
 
@@ -21,9 +21,9 @@ dependencies {
 ```gradle
 dependencies {
     // Choose your transport (conduit-core is included transitively)
-    implementation 'fr.traqueur.conduit:conduit-redis:3.0.0'
+    implementation 'dev.traqueur.conduit:conduit-redis:4.0.0'
     // OR
-    // implementation 'fr.traqueur.conduit:conduit-rabbitmq:3.0.0'
+    // implementation 'dev.traqueur.conduit:conduit-rabbitmq:4.0.0'
 }
 ```
 
@@ -220,13 +220,13 @@ Verify dependencies in your build file:
 
 ```kotlin
 // With BOM (recommended)
-implementation(platform("fr.traqueur.conduit:conduit-bom:3.0.0"))
-implementation("fr.traqueur.conduit:conduit-redis")
+implementation(platform("dev.traqueur.conduit:conduit-bom:4.0.0"))
+implementation("dev.traqueur.conduit:conduit-redis")
 ```
 
 ```gradle
 // Without BOM
-implementation 'fr.traqueur.conduit:conduit-redis:3.0.0'
+implementation 'dev.traqueur.conduit:conduit-redis:4.0.0'
 ```
 
 ## Support
