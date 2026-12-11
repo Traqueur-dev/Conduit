@@ -3,7 +3,6 @@ package fr.traqueur.conduit.rabbitmq;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
-import fr.traqueur.conduit.core.AckResponse;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.core.PacketMeta;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
@@ -42,7 +41,7 @@ class RabbitMQTransportTest {
     static RabbitMQContainer rabbitmq = new RabbitMQContainer(DockerImageName.parse("rabbitmq:3.12-alpine"));
 
     @PacketMeta(channel = "allowed-events", wire = "test.allowed.v1")
-    public record AllowedPacket(String value) implements AcknowledgeablePacket {}
+    public record AllowedPacket(String value) implements AcknowledgeablePacket<String> {}
 
     @PacketMeta(channel = "forbidden-events", wire = "test.forbidden.v1")
     public record ForbiddenPacket(String value) implements Packet {}
@@ -109,7 +108,7 @@ class RabbitMQTransportTest {
                 c.start();
             }
             AtomicInteger got = new AtomicInteger();
-            b.registerHandler(Hello.class, (p, ack) -> { got.incrementAndGet(); return null; });
+            b.registerHandler(Hello.class, p -> { got.incrementAndGet(); });
             a.send(new Hello("x")).get(10, TimeUnit.SECONDS);
             await().atMost(10, TimeUnit.SECONDS).until(() -> got.get() == 1);
 
@@ -154,7 +153,7 @@ class RabbitMQTransportTest {
                 .channelPrefix("lobby:").build(), "lobby-2", "packets");
         peer.registerPacket(AllowedPacket.class);
         peer.start();
-        peer.registerHandler(AllowedPacket.class, (p, ack) -> { ack.accept(AckResponse.ok("ok")); return null; });
+        peer.registerHandler(AllowedPacket.class, (p, reply) -> { reply.ok("ok"); });
 
         CompletableFuture<Void> subscription = lobby.registerPacket(ForbiddenPacket.class);
         assertThatThrownBy(() -> subscription.get(10, TimeUnit.SECONDS))
@@ -169,7 +168,7 @@ class RabbitMQTransportTest {
         assertThat(lobby.metrics().sendFailures()).isEqualTo(1);
 
         // The refusals closed nothing else: what the permissions allow still works, ACK included.
-        assertThat(lobby.sendWithAck(new AllowedPacket("ok"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS).message()).isEqualTo("ok");
+        assertThat(lobby.sendWithAck(new AllowedPacket("ok"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS)).isEqualTo("ok");
     }
 
     @Test

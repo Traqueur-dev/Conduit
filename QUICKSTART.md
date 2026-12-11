@@ -63,9 +63,8 @@ conduit.registerPacket(MessagePacket.class);
 ## Step 5: Receive Messages
 
 ```java
-conduit.registerHandler(MessagePacket.class, (packet, ackCallback) -> {
+conduit.registerHandler(MessagePacket.class, packet -> {
     System.out.println(packet.from() + " says: " + packet.text());
-    return null;
 });
 
 // Start listening
@@ -103,9 +102,8 @@ public class QuickStartDemo {
         conduit.registerPacket(MessagePacket.class);
 
         // Receive
-        conduit.registerHandler(MessagePacket.class, (packet, ackCallback) -> {
+        conduit.registerHandler(MessagePacket.class, packet -> {
             System.out.println(packet.from() + " says: " + packet.text());
-            return null;
         });
 
         conduit.start();
@@ -147,18 +145,18 @@ new DirectMsg("Private message").sendTo("instance-2");
 
 ### Request-Response Pattern
 
-Get acknowledgment:
+Get a typed reply:
 
 ```java
-public record TaskPacket(String task) implements AcknowledgeablePacket {}
+public record TaskPacket(String task) implements AcknowledgeablePacket<String> {}
 
+// Receiver
+conduit.registerHandler(TaskPacket.class, (packet, reply) -> reply.ok("done: " + packet.task()));
+
+// Sender
 new TaskPacket("Process data")
     .sendWithAck(Duration.ofSeconds(5))
-    .thenAccept(ack -> {
-        if (ack.success()) {
-            System.out.println("Task completed!");
-        }
-    });
+    .thenAccept(result -> System.out.println(result));
 ```
 
 ### Custom Channels

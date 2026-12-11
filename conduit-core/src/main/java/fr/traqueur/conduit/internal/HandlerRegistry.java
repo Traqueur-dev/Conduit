@@ -1,13 +1,10 @@
 package fr.traqueur.conduit.internal;
 
-import fr.traqueur.conduit.core.AckResponse;
-import fr.traqueur.conduit.handler.PacketHandler;
+import fr.traqueur.conduit.handler.Reply;
 import fr.traqueur.conduit.packet.Packet;
 
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Consumer;
 
 /**
  * Registry for packet handlers: at most one handler per packet type.
@@ -16,7 +13,22 @@ import java.util.function.Consumer;
  */
 public class HandlerRegistry {
 
-    private final Map<Class<? extends Packet>, HandlerWrapper<?>> handlers = new ConcurrentHashMap<>();
+    /**
+     * A registered handler, already adapted to its packet type and reply style.
+     */
+    @FunctionalInterface
+    public interface Invoker {
+        /**
+         * Runs the handler.
+         *
+         * @param packet the packet, of the registered type
+         * @param reply  answers the sender; does nothing if the sender asked for no reply
+         * @throws Exception whatever the handler throws
+         */
+        void invoke(Packet packet, Reply<Object> reply) throws Exception;
+    }
+
+    private final Map<Class<? extends Packet>, Invoker> handlers = new ConcurrentHashMap<>();
 
     /**
      * Creates a new handler registry.
@@ -27,28 +39,28 @@ public class HandlerRegistry {
     /**
      * Registers a handler for a packet type, replacing any previous one.
      *
-     * @param <T>         the packet type
      * @param packetClass the packet class
-     * @param handler     the handler to register
+     * @param invoker     the adapted handler
      */
-    public <T extends Packet> void registerHandler(Class<T> packetClass, PacketHandler<T> handler) {
-        handlers.put(packetClass, new HandlerWrapper<>(handler, packetClass));
+    public void register(Class<? extends Packet> packetClass, Invoker invoker) {
+        handlers.put(packetClass, invoker);
     }
 
     /**
-     * Dispatches a packet to its handler, on the calling thread.
+     * Runs the handler of a packet, on the calling thread.
      *
-     * @param packet      the packet to dispatch
-     * @param ackCallback callback for acknowledgment, or null
-     * @return a future resolving to {@code true} if a handler was found, {@code false} otherwise;
-     *         completes exceptionally if the handler threw or its future failed
+     * @param packet the packet
+     * @param reply  answers the sender
+     * @return whether a handler was found
+     * @throws Exception whatever the handler throws
      */
-    public CompletableFuture<Boolean> dispatch(Packet packet, Consumer<AckResponse> ackCallback) {
-        HandlerWrapper<?> wrapper = handlers.get(packet.getClass());
-        if (wrapper == null) {
-            return CompletableFuture.completedFuture(false);
+    public boolean dispatch(Packet packet, Reply<Object> reply) throws Exception {
+        Invoker invoker = handlers.get(packet.getClass());
+        if (invoker == null) {
+            return false;
         }
-        return wrapper.handle(packet, ackCallback);
+        invoker.invoke(packet, reply);
+        return true;
     }
 
     /**
@@ -59,23 +71,5 @@ public class HandlerRegistry {
      */
     public boolean unregisterHandler(Class<? extends Packet> packetClass) {
         return handlers.remove(packetClass) != null;
-    }
-
-    /**
-     * Type-safe wrapper: the cast happens here instead of in user code. A null future returned by
-     * the handler is synchronous completion.
-     */
-    private record HandlerWrapper<T extends Packet>(PacketHandler<T> handler, Class<T> packetClass) {
-
-        CompletableFuture<Boolean> handle(Packet packet, Consumer<AckResponse> ackCallback) {
-            CompletableFuture<Void> future;
-            try {
-                future = handler.handle(packetClass.cast(packet), ackCallback);
-            } catch (Throwable e) {
-                // Turned into a failed future, which the caller logs, counts and NACKs.
-                return CompletableFuture.failedFuture(e);
-            }
-            return future == null ? CompletableFuture.completedFuture(true) : future.thenApply(v -> true);
-        }
     }
 }

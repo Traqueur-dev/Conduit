@@ -1,9 +1,9 @@
-# Conduit envelope — format version 2
+# Conduit envelope — format version 3
 
-Every message Conduit puts on a transport, packet or acknowledgment, is one envelope. Since 2.0.0
-the format is versioned. A 1.x instance cannot read it, and a 2.x instance refuses a 1.x envelope
-(its first byte, a flags byte in `0x00..0x03`, is read as an unknown version). Upgrade every
-instance on a bus together.
+Every message Conduit puts on a transport, packet or acknowledgment, is one envelope. The format is
+versioned: version 3 (Conduit 4.0) carries typed replies in ACK responses. An instance refuses any
+other version, so 3.x and 4.x instances cannot share a bus: upgrade every instance on a bus
+together.
 
 ## Layout
 
@@ -12,7 +12,7 @@ length of `-1` means `null`. `bytes` is an `int32` length followed by the bytes.
 
 | Field          | Type    | Meaning                                                                 |
 |----------------|---------|-------------------------------------------------------------------------|
-| `version`      | `u8`    | always `0x02`                                                           |
+| `version`      | `u8`    | always `0x03`                                                           |
 | `flags`        | `u8`    | bit 0 `requiresAck`, bit 1 `ackResponse`, bit 2 `signed`; others 0      |
 | `timestamp`    | `i64`   | sender clock, epoch milliseconds                                        |
 | `packetId`     | `str`   | unique per envelope (random UUID); anti-replay key; ACK id of a request |
@@ -24,11 +24,16 @@ length of `-1` means `null`. `bytes` is an `int32` length followed by the bytes.
 | `replyChannel` | `str`   | where the sender listens for ACKs (`<defaultChannel>:ack`); `null` unless `requiresAck` |
 | `ackId`        | `str`   | ACK response only: `packetId` of the request it answers                 |
 | `keyId`        | `str`   | signer key id; present exactly when `signed`                            |
-| `success`      | `u8`    | ACK response only                                                       |
-| `message`      | `str`   | ACK response only                                                       |
-| `ackTimestamp` | `i64`   | ACK response only, epoch milliseconds                                   |
-| `payload`      | `bytes` | serialized, then compressed packet; empty for an ACK response           |
+| `status`       | `u8`    | ACK response only: `0` for a reply, otherwise why there is none (below) |
+| `message`      | `str`   | ACK response only: the handler's reason for a refusal; `null` otherwise |
+| `payload`      | `bytes` | serialized, then compressed packet; for an ACK response with status `0`, the serialized, then compressed reply (empty for a `Void` reply) |
 | `signature`    | `bytes` | signed only: signature of every byte above, from `version` to `payload` |
+
+ACK statuses: `0` reply, `1` handler failed, `2` no handler, `3` unknown type, `4` cannot decode,
+`5` rejected by the handler executor, `6` refused by the handler (with `message`). The sender
+turns a non-zero status into an `AckException` with the matching `reason()`; an unknown status
+is refused like any malformed envelope. The reply is serialized with the reply type the packet
+declares, which both sides read from the packet class.
 
 An envelope has no free-form metadata. Transports no longer write anything into it, so every byte
 except the signature is covered by the signature.

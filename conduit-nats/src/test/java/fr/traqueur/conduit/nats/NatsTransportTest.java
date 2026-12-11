@@ -1,6 +1,5 @@
 package fr.traqueur.conduit.nats;
 
-import fr.traqueur.conduit.core.AckResponse;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.core.PacketMeta;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
@@ -47,7 +46,7 @@ class NatsTransportTest {
             .waitingFor(Wait.forLogMessage(".*Server is ready.*", 1));
 
     @PacketMeta(channel = "allowed-events", wire = "test.allowed.v1")
-    public record AllowedPacket(String value) implements AcknowledgeablePacket {}
+    public record AllowedPacket(String value) implements AcknowledgeablePacket<String> {}
 
     @PacketMeta(channel = "forbidden-events", wire = "test.forbidden.v1")
     public record ForbiddenPacket(String value) implements Packet {}
@@ -96,7 +95,7 @@ class NatsTransportTest {
                 c.start();
             }
             AtomicInteger got = new AtomicInteger();
-            b.registerHandler(Hello.class, (p, ack) -> { got.incrementAndGet(); return null; });
+            b.registerHandler(Hello.class, p -> { got.incrementAndGet(); });
             a.send(new Hello("x")).get(10, TimeUnit.SECONDS);
             await().atMost(10, TimeUnit.SECONDS).until(() -> got.get() == 1);
         }
@@ -134,7 +133,7 @@ class NatsTransportTest {
                 "lobby-2", "packets");
         peer.registerPacket(AllowedPacket.class);
         peer.start();
-        peer.registerHandler(AllowedPacket.class, (p, ack) -> { ack.accept(AckResponse.ok("ok")); return null; });
+        peer.registerHandler(AllowedPacket.class, (p, reply) -> { reply.ok("ok"); });
 
         CompletableFuture<Void> subscription = lobby.registerPacket(ForbiddenPacket.class);
         assertThatThrownBy(() -> subscription.get(10, TimeUnit.SECONDS))
@@ -149,7 +148,7 @@ class NatsTransportTest {
         assertThat(lobby.metrics().sendFailures()).isEqualTo(1);
 
         // What the permissions allow still works, ACK included (reply subject lobby.packets:ack.lobby-1).
-        assertThat(lobby.sendWithAck(new AllowedPacket("ok"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS).message()).isEqualTo("ok");
+        assertThat(lobby.sendWithAck(new AllowedPacket("ok"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS)).isEqualTo("ok");
     }
 
     @Test
@@ -172,8 +171,8 @@ class NatsTransportTest {
             c.start();
         }
         AtomicInteger stagingGot = new AtomicInteger();
-        staging.registerHandler(AllowedPacket.class, (p, ack) -> { stagingGot.incrementAndGet(); return null; });
-        prod2.registerHandler(AllowedPacket.class, (p, ack) -> { ack.accept(AckResponse.ok()); return null; });
+        staging.registerHandler(AllowedPacket.class, (p, reply) -> { stagingGot.incrementAndGet(); });
+        prod2.registerHandler(AllowedPacket.class, (p, reply) -> { reply.ok(null); });
 
         try (Connection spy = adminConnection()) {
             List<String> seen = new CopyOnWriteArrayList<>();
@@ -181,7 +180,7 @@ class NatsTransportTest {
             all.subscribe(">");
             spy.flush(java.time.Duration.ofSeconds(5));
 
-            assertThat(prod1.sendWithAck(new AllowedPacket("x"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS).success()).isTrue();
+            assertThat(prod1.sendWithAck(new AllowedPacket("x"), Duration.ofSeconds(10)).get(15, TimeUnit.SECONDS)).isNull();
 
             await().atMost(10, TimeUnit.SECONDS).until(() -> seen.contains("prod.conduit-test:ack.p1"));
             assertThat(seen).contains("prod.allowed-events")

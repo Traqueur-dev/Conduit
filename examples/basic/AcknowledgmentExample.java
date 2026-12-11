@@ -1,6 +1,6 @@
 package examples.basic;
 
-import fr.traqueur.conduit.core.AckResponse;
+import fr.traqueur.conduit.core.AckException;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
 import fr.traqueur.conduit.redis.RedisConfig;
@@ -8,15 +8,16 @@ import fr.traqueur.conduit.redis.RedisTransport;
 
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 
 /**
  * Acknowledgment example.
- * Shows how to request and handle acknowledgments for reliable messaging.
+ * Shows how to send a packet and wait for the receiver's typed reply.
  */
 public class AcknowledgmentExample {
 
-    // Packet that requires acknowledgment
-    public record TaskPacket(String taskId, String taskType) implements AcknowledgeablePacket {}
+    // Packet whose sender waits for a reply: here, a String
+    public record TaskPacket(String taskId, String taskType) implements AcknowledgeablePacket<String> {}
 
     public static void main(String[] args) throws Exception {
         // Setup sender and receiver
@@ -27,8 +28,8 @@ public class AcknowledgmentExample {
         sender.registerPacket(TaskPacket.class);
         worker.registerPacket(TaskPacket.class);
 
-        // Register handler on worker that processes task and sends ACK
-        worker.registerHandler(TaskPacket.class, (packet, ackCallback) -> {
+        // Register handler on worker that processes the task and replies
+        worker.registerHandler(TaskPacket.class, (packet, reply) -> {
             System.out.println("Worker processing task: " + packet.taskId());
 
             try {
@@ -36,20 +37,14 @@ public class AcknowledgmentExample {
                 Thread.sleep(1000);
                 String taskResult = processTask(packet);
 
-                // Send success acknowledgment
-                if (ackCallback != null) {
-                    AckResponse ack = AckResponse.ok(taskResult);
-                    ackCallback.accept(ack);
-                }
+                // Reply with the result
+                reply.ok(taskResult);
 
-            } catch (Exception e) {
-                // Send failure acknowledgment
-                if (ackCallback != null) {
-                    AckResponse ack = AckResponse.fail(e.getMessage());
-                    ackCallback.accept(ack);
-                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                // Refuse with a reason the sender may see (never an internal error message)
+                reply.fail("worker interrupted");
             }
-            return null;
         });
 
         // Start both instances
@@ -58,19 +53,20 @@ public class AcknowledgmentExample {
 
         Thread.sleep(2000);
 
-        // Send task with acknowledgment request
-        System.out.println("Sending task and waiting for acknowledgment...");
+        // Send the task and wait for the reply
+        System.out.println("Sending task and waiting for the reply...");
         TaskPacket task = new TaskPacket("task-123", "data-processing");
 
-        CompletableFuture<AckResponse> ackFuture = task.sendWithAck(Duration.ofSeconds(10));
+        CompletableFuture<String> replyFuture = task.sendWithAck(Duration.ofSeconds(10));
 
-        // Wait for acknowledgment
-        AckResponse ack = ackFuture.get();
-
-        if (ack.success()) {
-            System.out.println("Task completed successfully: " + ack.message());
-        } else {
-            System.err.println("Task failed: " + ack.message());
+        try {
+            System.out.println("Task completed: " + replyFuture.get());
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof AckException failure) {
+                System.err.println("Task failed: " + failure.getMessage());
+            } else {
+                System.err.println("No reply: " + e.getCause());
+            }
         }
 
         // Cleanup

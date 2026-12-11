@@ -44,9 +44,8 @@ public class CompressionExample {
         sender.registerPacket(LargeDataPacket.class);
         receiver.registerPacket(LargeDataPacket.class);
 
-        receiver.registerHandler(LargeDataPacket.class, (packet, ackCallback) -> {
+        receiver.registerHandler(LargeDataPacket.class, packet -> {
             System.out.println("Received payload of length: " + packet.data().length());
-            return null;
         });
 
         sender.start();

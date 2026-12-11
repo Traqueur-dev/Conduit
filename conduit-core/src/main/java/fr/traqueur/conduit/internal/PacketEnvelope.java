@@ -1,6 +1,5 @@
 package fr.traqueur.conduit.internal;
 
-import fr.traqueur.conduit.core.AckResponse;
 import fr.traqueur.conduit.security.Envelope;
 import fr.traqueur.conduit.security.EnvelopeSigner;
 
@@ -17,11 +16,11 @@ import java.util.Arrays;
  * The unit that travels on the wire: a packet (or an acknowledgment) plus everything needed to
  * route it, date it, and authenticate it.
  *
- * <p>Format, version 2 (every integer is big-endian; {@code str} is an {@code int32} length
+ * <p>Format, version 3 (every integer is big-endian; {@code str} is an {@code int32} length
  * followed by that many UTF-8 bytes, {@code -1} meaning {@code null}; {@code bytes} is an
  * {@code int32} length followed by the bytes):</p>
  * <pre>
- * u8    version        always 0x02
+ * u8    version        always 0x03
  * u8    flags          bit 0 requiresAck, bit 1 ackResponse, bit 2 signed
  * i64   timestamp      sender clock, epoch milliseconds
  * str   packetId       unique per envelope (anti-replay key; the ACK id of a request)
@@ -34,11 +33,11 @@ import java.util.Arrays;
  * str   ackId          ACK response only: packetId of the request it answers
  * str   keyId          signer key id, present only when signed
  * --- ACK response only ---
- * u8    success
- * str   message
- * i64   ackTimestamp   epoch milliseconds
+ * u8    status         0 for a reply, otherwise why there is none (see AckException.Reason)
+ * str   message        the handler's reason for a refusal, null otherwise
  * ---
- * bytes payload        serialized then compressed packet (empty for an ACK response)
+ * bytes payload        serialized then compressed packet, or for an ACK response with status 0
+ *                      the serialized then compressed reply (empty for a Void reply)
  * --- signed only ---
  * bytes signature      over every byte above, from version to payload inclusive
  * </pre>
@@ -54,7 +53,10 @@ import java.util.Arrays;
 public final class PacketEnvelope implements Envelope {
 
     /** The only format version this build reads and writes. */
-    public static final byte VERSION = 0x02;
+    public static final byte VERSION = 0x03;
+
+    /** The ACK status of a reply. */
+    public static final byte STATUS_OK = 0;
 
     private static final int FLAG_REQUIRES_ACK = 0x01;
     private static final int FLAG_ACK_RESPONSE = 0x02;
@@ -72,7 +74,8 @@ public final class PacketEnvelope implements Envelope {
     private final String replyChannel;
     private final String ackId;
     private final String keyId;
-    private final AckResponse ack;
+    private final byte ackStatus;
+    private final String ackMessage;
     private final byte[] payload;
 
     // Set by decode()/sign(): the exact bytes covered by the signature, and the signature itself.
@@ -82,7 +85,7 @@ public final class PacketEnvelope implements Envelope {
     private PacketEnvelope(boolean requiresAck, boolean ackResponse, long timestamp, String packetId,
                            String senderId, String namespace, String channel, String target,
                            String wireName, String replyChannel, String ackId, String keyId,
-                           AckResponse ack, byte[] payload) {
+                           byte ackStatus, String ackMessage, byte[] payload) {
         this.requiresAck = requiresAck;
         this.ackResponse = ackResponse;
         this.timestamp = timestamp;
@@ -95,7 +98,8 @@ public final class PacketEnvelope implements Envelope {
         this.replyChannel = replyChannel;
         this.ackId = ackId;
         this.keyId = keyId;
-        this.ack = ack;
+        this.ackStatus = ackStatus;
+        this.ackMessage = ackMessage;
         this.payload = payload == null ? new byte[0] : payload;
     }
 
@@ -118,7 +122,7 @@ public final class PacketEnvelope implements Envelope {
                                         String channel, String target, String wireName,
                                         String replyChannel, String keyId, byte[] payload) {
         return new PacketEnvelope(replyChannel != null, false, timestamp, packetId, senderId, namespace,
-                channel, target, wireName, replyChannel, null, keyId, null, payload);
+                channel, target, wireName, replyChannel, null, keyId, STATUS_OK, null, payload);
     }
 
     /**
@@ -132,14 +136,16 @@ public final class PacketEnvelope implements Envelope {
      * @param target    instance id of the requester
      * @param ackId     packetId of the request
      * @param keyId     signer key id, or null if unsigned
-     * @param ack       the response
+     * @param status    {@link #STATUS_OK} for a reply, otherwise why there is none
+     * @param message   the handler's reason for a refusal, or null
+     * @param payload   the serialized and compressed reply, or null
      * @return the envelope
      */
     public static PacketEnvelope ackResponse(String packetId, long timestamp, String senderId, String namespace,
                                              String channel, String target, String ackId, String keyId,
-                                             AckResponse ack) {
+                                             byte status, String message, byte[] payload) {
         return new PacketEnvelope(false, true, timestamp, packetId, senderId, namespace,
-                channel, target, null, null, ackId, keyId, ack, null);
+                channel, target, null, null, ackId, keyId, status, message, payload);
     }
 
     /** @return whether the sender waits for an acknowledgment */
@@ -193,10 +199,21 @@ public final class PacketEnvelope implements Envelope {
     @Override
     public String keyId() { return keyId; }
 
-    /** @return the acknowledgment response, or null */
-    public AckResponse ackResponseBody() { return ack; }
+    /**
+     * The status of an ACK response.
+     *
+     * @return {@link #STATUS_OK} for a reply, otherwise why there is none
+     */
+    public byte ackStatus() { return ackStatus; }
 
-    /** @return the serialized and compressed payload (empty for an ACK response); a copy */
+    /**
+     * The handler's reason, for an ACK response that refuses the request.
+     *
+     * @return the message, or null
+     */
+    public String ackMessage() { return ackMessage; }
+
+    /** @return the serialized and compressed packet or reply (empty for a Void reply or a refusal); a copy */
     public byte[] payload() { return payload.clone(); }
 
     /**
@@ -250,9 +267,8 @@ public final class PacketEnvelope implements Envelope {
             writeString(out, ackId);
             writeString(out, keyId);
             if (ackResponse) {
-                out.writeBoolean(ack.success());
-                writeString(out, ack.message());
-                out.writeLong(ack.timestamp() == null ? 0L : ack.timestamp().toEpochMilli());
+                out.writeByte(ackStatus);
+                writeString(out, ackMessage);
             }
             out.writeInt(payload.length);
             out.write(payload);
@@ -306,12 +322,11 @@ public final class PacketEnvelope implements Envelope {
             String ackId = readString(in);
             String keyId = readString(in);
             boolean ackResponse = (flags & FLAG_ACK_RESPONSE) != 0;
-            AckResponse ack = null;
+            byte ackStatus = STATUS_OK;
+            String ackMessage = null;
             if (ackResponse) {
-                boolean success = in.get() != 0;
-                String message = readString(in);
-                long ackTs = in.getLong();
-                ack = new AckResponse(ackId, success, message, Instant.ofEpochMilli(ackTs));
+                ackStatus = in.get();
+                ackMessage = readString(in);
             }
             byte[] payload = readBytes(in);
             int signedEnd = in.position();
@@ -334,7 +349,7 @@ public final class PacketEnvelope implements Envelope {
             }
             PacketEnvelope envelope = new PacketEnvelope((flags & FLAG_REQUIRES_ACK) != 0, ackResponse,
                     timestamp, packetId, senderId, namespace, channel, target, wireName, replyChannel,
-                    ackId, keyId, ack, payload);
+                    ackId, keyId, ackStatus, ackMessage, payload);
             envelope.signedData = Arrays.copyOf(data, signedEnd);
             envelope.signature = signature;
             return envelope;

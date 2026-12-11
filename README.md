@@ -115,9 +115,8 @@ Conduit conduit = Conduit.builder()
 conduit.registerPacket(ChatMessagePacket.class);
 
 // Register handler for incoming messages
-conduit.registerHandler(ChatMessagePacket.class, (packet, ackCallback) -> {
+conduit.registerHandler(ChatMessagePacket.class, packet -> {
     System.out.println("Received: " + packet.message());
-    return null; // null = sync completion
 });
 
 // Start listening
@@ -150,9 +149,8 @@ new EventPacket("USER_LOGIN", "user123").send();
 
 // Receiver
 conduit.registerPacket(EventPacket.class);
-conduit.registerHandler(EventPacket.class, (packet, ackCallback) -> {
+conduit.registerHandler(EventPacket.class, packet -> {
     System.out.println("Event: " + packet.eventType());
-    return null;
 });
 ```
 
@@ -170,39 +168,50 @@ conduit.registerPacket(DirectMessagePacket.class);
 new DirectMessagePacket("Private message").sendTo("server-2");
 ```
 
-### Acknowledgment Support
+### Acknowledgments and Typed Replies
 
-Request confirmation when a message is processed:
+An acknowledgeable packet declares the type of its reply; `Void` makes it a plain acknowledgment:
 
 ```java
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
-import fr.traqueur.conduit.core.AckResponse;
+import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 
-public record ConfigReloadPacket(String configFile) implements AcknowledgeablePacket {}
+public record PlayerInfo(String name, int level) {}
+public record GetPlayer(String name) implements TargetableAcknowledgeablePacket<PlayerInfo> {}
+public record ReloadConfig(String file) implements AcknowledgeablePacket<Void> {}
 
-// Sender - wait for acknowledgment
-conduit.registerPacket(ConfigReloadPacket.class);
-new ConfigReloadPacket("server.properties")
-    .sendWithAck(Duration.ofSeconds(5))
-    .thenAccept(ack -> {
-        if (ack.success()) {
-            System.out.println("Config reloaded: " + ack.message());
-        } else {
-            System.err.println("Failed: " + ack.message());
-        }
-    });
+conduit.registerPacket(GetPlayer.class);
+conduit.registerPacket(ReloadConfig.class);
 
-// Receiver - send acknowledgment (the callback is never null)
-conduit.registerHandler(ConfigReloadPacket.class, (packet, ackCallback) -> {
-    try {
-        // Reload configuration...
-        ackCallback.accept(AckResponse.ok("Config loaded"));
-    } catch (Exception e) {
-        ackCallback.accept(AckResponse.fail(e.getMessage()));
+// Receiver: (packet, reply) answers with a value, or refuses with a reason
+conduit.registerHandler(GetPlayer.class, (packet, reply) -> {
+    PlayerInfo info = players.get(packet.name());
+    if (info == null) {
+        reply.fail("unknown player");
+    } else {
+        reply.ok(info);
     }
-    return null;
 });
+// A Void packet takes a plain handler: the acknowledgment goes out when it returns
+conduit.registerHandler(ReloadConfig.class, packet -> reload(packet.file()));
+
+// Sender: the future carries the reply
+new GetPlayer("Steve").sendWithAck("lobby-1", Duration.ofSeconds(2))
+    .thenAccept(info -> System.out.println(info.name() + " is level " + info.level()));
+new ReloadConfig("server.properties").sendWithAck(Duration.ofSeconds(5))
+    .thenRun(() -> System.out.println("Reloaded"));
 ```
+
+The reply type is read from the `implements` clause: it can be a record, a `String`, a
+`List<PlayerInfo>`... anything the serializer handles. A packet that implements
+`AcknowledgeablePacket` without a type argument is refused when it is registered. `reply` may be
+called later, from any thread; only the first call counts, and a handler that never calls it lets
+the request time out.
+
+When there is no reply, the future fails with an `AckException` whose `reason()` says why:
+`REFUSED` (with the handler's `refusal()`), `HANDLER_FAILED`, `NO_HANDLER`, `UNKNOWN_TYPE`,
+`CANNOT_DECODE`, `REJECTED` (by the handler executor) or `INVALID_REPLY` (the sender could not
+decode the reply). A timeout fails it with a `TimeoutException`.
 
 A broadcast with ACK completes with the first answer, and only instances whose handler ran
 answer it: an instance that does not know the type, has no handler, or cannot decode the packet
@@ -454,15 +463,13 @@ A targetable packet is never broadcast, with or without ACK. A wrong `sendTo` or
 ```java
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 
-public record DataSyncPacket(String data) implements TargetableAcknowledgeablePacket {}
+public record DataSyncPacket(String data) implements TargetableAcknowledgeablePacket<Void> {}
 
 // Send to specific instance and wait for confirmation
 conduit.registerPacket(DataSyncPacket.class);
 new DataSyncPacket("important-data")
     .sendWithAck("server-2", Duration.ofSeconds(10)) // target instance, 10 s timeout
-    .thenAccept(ack -> {
-        System.out.println("Sync confirmed: " + ack.success());
-    });
+    .thenRun(() -> System.out.println("Sync confirmed"));
 ```
 
 ### Multiple Conduit Instances
@@ -514,16 +521,14 @@ Conduit conduit = Conduit.builder()
 ### Error Handling
 
 ```java
-conduit.registerHandler(MyPacket.class, (packet, ackCallback) -> {
-    process(packet); // a thrown exception is logged, counted, and NACKed if an ACK was asked
-    ackCallback.accept(AckResponse.ok("Processed")); // does nothing if no ACK was asked
-    return null;
+conduit.registerHandler(MyPacket.class, (packet, reply) -> {
+    reply.ok(process(packet)); // a thrown exception is logged, counted, and answered with HANDLER_FAILED
 });
 ```
 
-A NACK never carries the receiver's exception messages: the sender gets `Handler failed` or
-`Cannot decode packet`, and the cause stays in the receiver's log. To send a reason back, the
-handler answers itself with `ackCallback.accept(AckResponse.fail(reason))`.
+An `AckException` never carries the receiver's exception messages: the cause stays in the
+receiver's log. To send a reason back, the handler refuses with `reply.fail(reason)`, the only
+text a receiver sends to the sender.
 
 ## Architecture
 

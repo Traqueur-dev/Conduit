@@ -26,9 +26,8 @@ public class SimpleBroadcastExample {
         receiver.registerPacket(ChatMessagePacket.class);
 
         // Register handler on receiver
-        receiver.registerHandler(ChatMessagePacket.class, (packet, ackCallback) -> {
+        receiver.registerHandler(ChatMessagePacket.class, packet -> {
             System.out.println("Received message from " + packet.senderId() + ": " + packet.message());
-            return null;
         });
 
         // Start both instances

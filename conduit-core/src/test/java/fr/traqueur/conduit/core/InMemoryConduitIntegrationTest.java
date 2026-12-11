@@ -43,23 +43,23 @@ class InMemoryConduitIntegrationTest extends BaseConduitIntegrationTest {
     @DisplayName("Synchronous: the handler has run, and the ACK is in, when send returns")
     void synchronousDelivery() {
         AtomicInteger got = new AtomicInteger();
-        conduit2.registerHandler(ChatMessagePacket.class, (packet, ack) -> { got.incrementAndGet(); return null; });
-        conduit2.registerHandler(ConfigReloadPacket.class, (packet, ack) -> { ack.accept(AckResponse.ok()); return null; });
+        conduit2.registerHandler(ChatMessagePacket.class, packet -> { got.incrementAndGet(); });
+        conduit2.registerHandler(ConfigReloadPacket.class, (packet, reply) -> { reply.ok(null); });
 
         CompletableFuture<Void> sent = conduit1.send(new ChatMessagePacket(UUID.randomUUID(), "now"));
-        CompletableFuture<AckResponse> acked = conduit1.sendWithAck(new ConfigReloadPacket("now"), Duration.ofSeconds(1));
+        CompletableFuture<String> acked = conduit1.sendWithAck(new ConfigReloadPacket("now"), Duration.ofSeconds(1));
 
         assertThat(sent).isCompleted();
         assertThat(got.get()).isEqualTo(1);
         assertThat(acked).isCompleted();
-        assertThat(acked.join().success()).isTrue();
+        assertThat(acked.join()).isNull();
     }
 
     @Test
     @DisplayName("disconnect(): sends fail and nothing is received until reconnect()")
     void disconnect() {
         AtomicInteger got = new AtomicInteger();
-        conduit2.registerHandler(ChatMessagePacket.class, (packet, ack) -> { got.incrementAndGet(); return null; });
+        conduit2.registerHandler(ChatMessagePacket.class, packet -> { got.incrementAndGet(); });
 
         bus.disconnect(conduit1.transport());
         assertThat(conduit1.send(new ChatMessagePacket(UUID.randomUUID(), "x"))).isCompletedExceptionally();
@@ -78,7 +78,7 @@ class InMemoryConduitIntegrationTest extends BaseConduitIntegrationTest {
     @DisplayName("dropNext(n) loses n messages that the sender believes sent")
     void dropNext() {
         AtomicInteger got = new AtomicInteger();
-        conduit2.registerHandler(ChatMessagePacket.class, (packet, ack) -> { got.incrementAndGet(); return null; });
+        conduit2.registerHandler(ChatMessagePacket.class, packet -> { got.incrementAndGet(); });
 
         bus.dropNext(2);
         for (int i = 0; i < 3; i++) {
@@ -91,18 +91,17 @@ class InMemoryConduitIntegrationTest extends BaseConduitIntegrationTest {
     @DisplayName("dropAcks(n): the request times out though the handler answered")
     void dropAcks() {
         AtomicInteger got = new AtomicInteger();
-        conduit2.registerHandler(ConfigReloadPacket.class, (packet, ack) -> {
+        conduit2.registerHandler(ConfigReloadPacket.class, (packet, reply) -> {
             got.incrementAndGet();
-            ack.accept(AckResponse.ok());
-            return null;
+            reply.ok(null);
         });
 
         bus.dropAcks(1);
-        CompletableFuture<AckResponse> lost = conduit1.sendWithAck(new ConfigReloadPacket("x"), Duration.ofMillis(200));
+        CompletableFuture<String> lost = conduit1.sendWithAck(new ConfigReloadPacket("x"), Duration.ofMillis(200));
         assertThatThrownBy(() -> lost.get(5, TimeUnit.SECONDS)).hasCauseInstanceOf(TimeoutException.class);
         assertThat(got.get()).isEqualTo(1);
         assertThat(conduit1.metrics().ackTimeouts()).isEqualTo(1);
 
-        assertThat(conduit1.sendWithAck(new ConfigReloadPacket("x"), Duration.ofSeconds(1)).join().success()).isTrue();
+        assertThat(conduit1.sendWithAck(new ConfigReloadPacket("x"), Duration.ofSeconds(1)).join()).isNull();
     }
 }

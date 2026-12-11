@@ -2,6 +2,7 @@ package fr.traqueur.conduit.internal;
 
 import fr.traqueur.conduit.packet.Packet;
 
+import java.lang.reflect.Type;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -31,6 +32,7 @@ public class PacketRegistry {
      * @param packetClass the class
      * @param channel     the channel the type travels on
      * @return {@code true} if added, {@code false} if this exact registration already existed
+     * @throws IllegalArgumentException if an acknowledgeable packet declares no concrete reply type
      * @throws IllegalStateException if the wire name belongs to another class, or the class to
      *                               another wire name or channel
      */
@@ -51,7 +53,7 @@ public class PacketRegistry {
                     + existingByWire.packetClass().getName() + "; cannot register it for "
                     + packetClass.getName());
         }
-        Registration registration = new Registration(wireName, packetClass, channel);
+        Registration registration = new Registration(wireName, packetClass, channel, ReplyTypes.of(packetClass));
         byWire.put(wireName, registration);
         byClass.put(packetClass, registration);
         return true;
@@ -93,6 +95,7 @@ public class PacketRegistry {
      * @param wireName    the wire name
      * @param packetClass the class
      * @param channel     the channel
+     * @param replyType   the reply type of an acknowledgeable packet, null otherwise
      */
-    public record Registration(String wireName, Class<? extends Packet> packetClass, String channel) {}
+    public record Registration(String wireName, Class<? extends Packet> packetClass, String channel, Type replyType) {}
 }
