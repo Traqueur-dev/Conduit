@@ -1,65 +1,55 @@
 package examples.basic;
 
+import examples.support.Brokers;
+import examples.support.Check;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.packet.Packet;
-import fr.traqueur.conduit.redis.RedisConfig;
 import fr.traqueur.conduit.redis.RedisTransport;
 
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 
 /**
- * Simple broadcast messaging example.
- * Shows how to send messages to all connected instances.
+ * Broadcast: one instance sends, every instance that handles the type receives.
+ *
+ * <p>Both instances live in this JVM to keep the example in one file; in production each one is
+ * a separate process (a server, a pod) with its own Conduit.</p>
  */
 public class SimpleBroadcastExample {
 
-    // Define a simple packet
     public record ChatMessagePacket(UUID senderId, String message) implements Packet {}
 
     public static void main(String[] args) throws Exception {
-        // Setup two instances to demonstrate broadcast
+        // The first instance built becomes the default one, used by packet.send()
         Conduit sender = setupConduit("sender-instance");
         Conduit receiver = setupConduit("receiver-instance");
+        try {
+            sender.registerPacket(ChatMessagePacket.class);
+            receiver.registerPacket(ChatMessagePacket.class);
 
-        // Register packet type on both instances
-        sender.registerPacket(ChatMessagePacket.class);
-        receiver.registerPacket(ChatMessagePacket.class);
+            CountDownLatch received = new CountDownLatch(1);
+            receiver.registerHandler(ChatMessagePacket.class, packet -> {
+                System.out.println("Received from " + packet.senderId() + ": " + packet.message());
+                received.countDown();
+            });
 
-        // Register handler on receiver
-        receiver.registerHandler(ChatMessagePacket.class, packet -> {
-            System.out.println("Received message from " + packet.senderId() + ": " + packet.message());
-        });
+            // start() returns once the subscriptions are active: no need to wait before sending
+            sender.start();
+            receiver.start();
 
-        // Start both instances
-        sender.start();
-        receiver.start();
+            // The future completes once the broker accepted the message
+            new ChatMessagePacket(UUID.randomUUID(), "Hello from sender!").send().join();
 
-        // Wait for connections to stabilize
-        Thread.sleep(2000);
-
-        // Send a broadcast message
-        UUID myId = UUID.randomUUID();
-        ChatMessagePacket message = new ChatMessagePacket(myId, "Hello from sender!");
-        message.send();
-
-        System.out.println("Message sent, waiting for delivery...");
-
-        // Keep running for a bit to receive messages
-        Thread.sleep(5000);
-
-        // Cleanup
-        sender.shutdown();
-        receiver.shutdown();
+            Check.await(received, "the receiver to get the message");
+        } finally {
+            sender.shutdown();
+            receiver.shutdown();
+        }
     }
 
     private static Conduit setupConduit(String instanceId) {
-        // Configure Redis transport
-        RedisConfig config = RedisConfig.localhost();
-        RedisTransport transport = new RedisTransport(config);
-
-        // Build Conduit instance
         return Conduit.builder()
-                .transport(transport)
+                .transport(new RedisTransport(Brokers.redis()))
                 .instanceId(instanceId)
                 .build();
     }

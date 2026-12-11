@@ -128,23 +128,63 @@ configure(subprojects.filter { it.name in publishedModules }) {
     }
 }
 
-// examples/ is documentation: compiled by every `check`, so that it cannot drift from the API.
+// examples/ is documentation: every `check` compiles the examples and runs them against real brokers
+// (examples/test, with Testcontainers), so that they cannot drift from the API nor stop working.
 sourceSets {
     create("examples") {
         java.srcDir("examples")
+        java.exclude("test/**")
+    }
+    create("examplesTest") {
+        java.srcDir("examples")
+        java.include("test/**")
+        compileClasspath += sourceSets["examples"].output
+        runtimeClasspath += sourceSets["examples"].output
     }
 }
 
-tasks.named<JavaCompile>("compileExamplesJava") {
+tasks.withType<JavaCompile>().configureEach {
     options.release = 21
+    options.encoding = "UTF-8"
 }
 
 dependencies {
     "examplesImplementation"(project(":conduit-redis"))
     "examplesImplementation"(project(":conduit-rabbitmq"))
     "examplesImplementation"(project(":conduit-nats"))
+
+    "examplesTestImplementation"(project(":conduit-redis"))
+    "examplesTestImplementation"(project(":conduit-rabbitmq"))
+    "examplesTestImplementation"(project(":conduit-nats"))
+    "examplesTestImplementation"("org.junit.jupiter:junit-jupiter:6.0.1")
+    "examplesTestImplementation"("org.testcontainers:testcontainers:2.0.2")
+    "examplesTestImplementation"("org.testcontainers:testcontainers-rabbitmq:2.0.2")
+    "examplesTestRuntimeOnly"("org.junit.platform:junit-platform-launcher:6.0.1")
+}
+
+val examplesTest = tasks.register<Test>("examplesTest") {
+    description = "Runs every example against Redis and RabbitMQ in containers."
+    group = "verification"
+    testClassesDirs = sourceSets["examplesTest"].output.classesDirs
+    classpath = sourceSets["examplesTest"].runtimeClasspath
+    useJUnitPlatform()
+    testLogging {
+        events("passed", "skipped", "failed", "standardOut", "standardError")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
+// ./gradlew runExample -Pexample=basic.UnicastExample, against the brokers that examples/support/Brokers finds
+tasks.register<JavaExec>("runExample") {
+    description = "Runs one example: -Pexample=basic.UnicastExample (a class of examples/, without the 'examples.' prefix)."
+    group = "application"
+    classpath = sourceSets["examples"].runtimeClasspath
+    mainClass = providers.gradleProperty("example").map { "examples.$it" }
+    doFirst {
+        require(mainClass.isPresent) { "Name the example: ./gradlew runExample -Pexample=basic.UnicastExample" }
+    }
 }
 
 tasks.named("check") {
-    dependsOn("compileExamplesJava")
+    dependsOn(examplesTest)
 }

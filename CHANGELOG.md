@@ -127,6 +127,13 @@
   it uses no feature RabbitMQ 4.4 reports as deprecated.
 - The build uses Gradle 9.9 and compiles with `--release 21`, so the bytecode and the JDK API
   used are those of Java 21 whatever JDK runs the build.
+- **The examples check their outcome and run in the build** (`examplesTest`, part of `check`)
+  against Redis and RabbitMQ in containers; `./gradlew runExample -Pexample=...` runs one. They
+  no longer wait with fixed sleeps. `MultiTransportExample` sent its RabbitMQ packet through the
+  default instance, which was on Redis: it now sends through each named instance.
+- `QUICKSTART.md`, `DOCUMENTATION_INDEX.md` and the guide in `examples/README.md` are merged into
+  [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md). The quick start claimed that an instance
+  prints the packets it broadcasts itself: it never receives them; the guide runs two instances.
 
 ## 3.0.0 — 2026-12-10
 

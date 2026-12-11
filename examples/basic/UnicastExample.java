@@ -1,73 +1,49 @@
 package examples.basic;
 
+import examples.support.Brokers;
+import examples.support.Check;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.packet.TargetablePacket;
-import fr.traqueur.conduit.redis.RedisConfig;
 import fr.traqueur.conduit.redis.RedisTransport;
 
-import java.util.UUID;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
 
 /**
- * Unicast messaging example.
- * Shows how to send messages to a specific instance.
+ * Unicast: a TargetablePacket goes to one instance, addressed by its instance id.
  */
 public class UnicastExample {
 
-    // Packet that can be targeted to specific instance
-    public record DirectMessagePacket(UUID recipientId, String message) implements TargetablePacket {}
+    public record DirectMessagePacket(String message) implements TargetablePacket {}
 
     public static void main(String[] args) throws Exception {
-        // Setup three instances
-        Conduit server1 = setupConduit("server-1");
-        Conduit server2 = setupConduit("server-2");
-        Conduit server3 = setupConduit("server-3");
+        List<Conduit> servers = List.of(setupConduit("server-1"), setupConduit("server-2"), setupConduit("server-3"));
+        try {
+            CountDownLatch received = new CountDownLatch(1);
+            CountDownLatch misdelivered = new CountDownLatch(1);
+            for (Conduit server : servers) {
+                server.registerPacket(DirectMessagePacket.class);
+                server.registerHandler(DirectMessagePacket.class, packet -> {
+                    System.out.println(server.instanceId() + " received: " + packet.message());
+                    (server.instanceId().equals("server-2") ? received : misdelivered).countDown();
+                });
+                server.start();
+            }
 
-        // Register packet type on all instances
-        server1.registerPacket(DirectMessagePacket.class);
-        server2.registerPacket(DirectMessagePacket.class);
-        server3.registerPacket(DirectMessagePacket.class);
+            // Sent from server-1, only server-2 receives it
+            servers.get(0).sendTo(new DirectMessagePacket("This message is only for server-2"), "server-2").join();
 
-        // Register handlers on all instances
-        registerHandler(server1, "Server-1");
-        registerHandler(server2, "Server-2");
-        registerHandler(server3, "Server-3");
-
-        // Start all instances
-        server1.start();
-        server2.start();
-        server3.start();
-
-        Thread.sleep(2000);
-
-        // Send message only to server-2
-        System.out.println("Sending message to server-2 only...");
-        DirectMessagePacket message = new DirectMessagePacket(
-                UUID.randomUUID(),
-                "This message is only for server-2"
-        );
-        message.sendTo("server-2");
-
-        // Wait for delivery
-        Thread.sleep(3000);
-
-        // Cleanup
-        server1.shutdown();
-        server2.shutdown();
-        server3.shutdown();
-    }
-
-    private static void registerHandler(Conduit conduit, String instanceName) {
-        conduit.registerHandler(DirectMessagePacket.class, packet -> {
-            System.out.println(instanceName + " received: " + packet.message());
-        });
+            Check.await(received, "server-2 to get the message");
+            Check.nothingArrives(misdelivered, Duration.ofMillis(500), "another server got the message");
+        } finally {
+            servers.forEach(Conduit::shutdown);
+        }
     }
 
     private static Conduit setupConduit(String instanceId) {
-        RedisConfig config = RedisConfig.localhost();
-        RedisTransport transport = new RedisTransport(config);
-
         return Conduit.builder()
-                .transport(transport)
+                .transport(new RedisTransport(Brokers.redis()))
                 .instanceId(instanceId)
                 .build();
     }

@@ -48,7 +48,7 @@ jobs:
           exit 1
 
       # Compiles, runs every test (Redis, RabbitMQ and NATS in Docker, through Testcontainers),
-      # builds the Javadoc and compiles the examples
+      # runs every example against real brokers and builds the Javadoc
       - name: Build
         run: ./gradlew build javadoc
 
