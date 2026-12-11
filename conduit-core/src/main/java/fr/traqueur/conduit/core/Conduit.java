@@ -40,7 +40,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -797,7 +796,9 @@ public class Conduit {
         };
         try {
             handlerExecutor.execute(task);
-        } catch (RejectedExecutionException e) {
+        } catch (RuntimeException e) {
+            // RejectedExecutionException, or whatever an executor throws instead of running the task
+            // (Bukkit's scheduler on Folia: UnsupportedOperationException)
             metrics.leaveHandlerQueue();
             reject(envelope, wire, "the handler executor refused it (" + e + ")");
         }
@@ -1168,9 +1169,11 @@ public class Conduit {
 
         /**
          * The executor every handler is called on. Decoding stays on the transport thread. Order of
-         * reception is kept when the executor runs tasks one at a time in submission order. A
-         * refused task drops the packet (logged, counted, NACKed if it was sent to this instance
-         * with an ACK request). This executor is never shut down by Conduit.
+         * reception is kept when the executor runs tasks one at a time in submission order. A task
+         * the executor refuses, by throwing any exception from {@code execute}, drops the packet
+         * (logged, counted in {@link ConduitMetrics#rejected()}, NACKed with
+         * {@link AckException.Reason#REJECTED} if it was sent to this instance with an ACK request).
+         * This executor is never shut down by Conduit.
          *
          * <p>Default: a single daemon thread owned by the instance and stopped by
          * {@link Conduit#shutdown()}: handlers run one at a time in order of reception, whatever

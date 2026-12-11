@@ -64,7 +64,7 @@ class MyTransportTckTest extends TransportTck {
 }
 ```
 
-JUnit runs the inherited tests, 47 in 4.0.0: broadcast and unicast, acknowledgments and typed
+JUnit runs the inherited tests, 48 in 4.0.0: broadcast and unicast, acknowledgments and typed
 replies, custom channels and prefixes, ordering, a unicast without recipient, a disconnected
 transport, size and queue limits, signed envelopes and replays. Every instance a test builds talks
 through a fresh transport from `newTransport`, on that same backend.

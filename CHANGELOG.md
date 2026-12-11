@@ -135,6 +135,14 @@
   [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md). The quick start claimed that an instance
   prints the packets it broadcasts itself: it never receives them; the guide runs two instances.
 
+### Fixed
+
+- **A handler executor that throws something else than `RejectedExecutionException` now rejects
+  the packet** (counted in `rejected()`, NACKed with `REJECTED`). Before, the packet was lost
+  with an "Unexpected failure" log, the sender waited for its timeout, and `pendingHandlers()`
+  stayed one too high. On Folia, for example, Bukkit's scheduler throws
+  `UnsupportedOperationException`.
+
 ## 3.0.0 — 2026-12-10
 
 A major version: behaviours change, the send methods only accept the packets whose interface
