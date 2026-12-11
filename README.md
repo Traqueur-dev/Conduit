@@ -27,17 +27,17 @@ https://github.com/user-attachments/assets/cc4a9b60-3f68-450d-a652-8db21d36e49f
 
 #### Recommended: using the BOM
 
-Import `conduit-bom` to manage all module and dependency versions centrally:
+Import `conduit-bom` to keep the versions of all Conduit modules aligned:
 
 **Gradle (Kotlin DSL):**
 ```kotlin
 dependencies {
-    implementation(platform("fr.traqueur.conduit:conduit-bom:3.0.0"))
-    implementation("fr.traqueur.conduit:conduit-redis")      // Redis transport
+    implementation(platform("dev.traqueur.conduit:conduit-bom:4.0.0"))
+    implementation("dev.traqueur.conduit:conduit-redis")      // Redis transport
     // OR
-    implementation("fr.traqueur.conduit:conduit-rabbitmq")  // RabbitMQ transport
+    implementation("dev.traqueur.conduit:conduit-rabbitmq")  // RabbitMQ transport
     // OR
-    implementation("fr.traqueur.conduit:conduit-nats")      // NATS transport
+    implementation("dev.traqueur.conduit:conduit-nats")      // NATS transport
 }
 ```
 
@@ -46,9 +46,9 @@ dependencies {
 <dependencyManagement>
   <dependencies>
     <dependency>
-      <groupId>fr.traqueur.conduit</groupId>
+      <groupId>dev.traqueur.conduit</groupId>
       <artifactId>conduit-bom</artifactId>
-      <version>3.0.0</version>
+      <version>4.0.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -57,7 +57,7 @@ dependencies {
 
 <dependencies>
   <dependency>
-    <groupId>fr.traqueur.conduit</groupId>
+    <groupId>dev.traqueur.conduit</groupId>
     <artifactId>conduit-redis</artifactId>
   </dependency>
 </dependencies>
@@ -68,11 +68,11 @@ dependencies {
 ```gradle
 dependencies {
     // Choose your transport (conduit-core is included transitively)
-    implementation 'fr.traqueur.conduit:conduit-redis:3.0.0'
+    implementation 'dev.traqueur.conduit:conduit-redis:4.0.0'
     // OR
-    implementation 'fr.traqueur.conduit:conduit-rabbitmq:3.0.0'
+    implementation 'dev.traqueur.conduit:conduit-rabbitmq:4.0.0'
     // OR
-    implementation 'fr.traqueur.conduit:conduit-nats:3.0.0'
+    implementation 'dev.traqueur.conduit:conduit-nats:4.0.0'
 }
 ```
 

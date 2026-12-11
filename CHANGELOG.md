@@ -7,6 +7,20 @@
 - The MIT license is now in a `LICENSE` file (the README already announced it, but the repository
   had no license text).
 - `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct, and issue and pull request templates.
+- Every jar declares an `Automatic-Module-Name`: `dev.traqueur.conduit.core`, `.redis`,
+  `.rabbitmq`, `.nats`.
+
+### Changed
+
+- **The Maven groupId is now `dev.traqueur.conduit`** (it was `fr.traqueur.conduit`), and the
+  artifacts will be published on Maven Central only.
+- **`conduit-bom` only aligns Conduit's own modules.** It no longer constrains Gson, SLF4J,
+  Lettuce, the RabbitMQ client or jnats. Importing it used to change libraries the application
+  does not use through Conduit: with the 3.0.0 BOM, an application on `conduit-rabbitmq` that
+  used Lettuce 6.8.1 for its own needs was moved to Lettuce 7.8.0; it now keeps 6.8.1. Each
+  transport module still depends on the client version it is built and tested with.
+- The build uses Gradle 9.9 and compiles with `--release 21`, so the bytecode and the JDK API
+  used are those of Java 21 whatever JDK runs the build.
 
 ## 3.0.0 — 2026-12-10
 

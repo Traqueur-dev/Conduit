@@ -21,19 +21,13 @@ jobs:
     uses: GroupeZ-dev/actions/.github/workflows/build.yml@main
     with:
       project-name: "Conduit"
-      # 21 et non le 25 par defaut du workflow partage, et ce n'est pas une preference : Gradle 8.14
-      # (celui du wrapper) refuse de TOURNER sur un JDK 25. Son message est la chaine « 25.0.3 »,
-      # sans un mot d'explication -- donc un echec qui ne dit pas sa cause et qu'on cherche dans le
-      # code.
-      #
-      # 21 est aussi la version que ce projet CIBLE (`sourceCompatibility = VERSION_21`), donc la CI
-      # compile desormais avec le JDK dont le build annonce le bytecode. L'autre issue serait de
-      # monter le wrapper en Gradle 9.x pour accepter le defaut ; c'est un changement de build, pas
-      # un reglage de CI.
+      # The project targets Java 21 (`options.release = 21`); this job builds with JDK 21.
+      # Publishing moves to Maven Central, from a release workflow on `vX.Y.Z` tags: until it
+      # replaces this one, this workflow builds and tests but publishes nothing.
       java-version: "21"
-      publish: true
+      publish: false
       publish-on-discord: false
-      project-to-publish: "publishAll"
+      project-to-publish: "publishToMavenLocal"
     secrets:
       MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
       MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
