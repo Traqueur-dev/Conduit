@@ -27,8 +27,13 @@ Security issues are the exception: do not open a public issue, follow [SECURITY.
 ## Branches and pull requests
 
 - Branch from `develop` and name the branch `feature/<topic>` (or `fix/<topic>`).
-- Open the pull request against `develop`. `main` only receives release merges, and releases
-  are published from a `vX.Y.Z` tag.
+- Open the pull request against `develop`. `main` only receives release merges.
+- A release is a pull request from `develop` to `main` that sets `version` in
+  `gradle.properties` and dates its section of `CHANGELOG.md`, then a `vX.Y.Z` tag on `main`.
+  The tag runs the release workflow: it checks the tag against `gradle.properties`, builds,
+  publishes the signed artifacts to Maven Central and creates the GitHub release from the
+  changelog. A tag with a `-` (such as `v4.1.0-rc1`) only uploads the deployment, to be checked
+  and released by hand on central.sonatype.com.
 - Keep a pull request to one subject, and make sure `./gradlew build javadoc` passes.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):
   `feat:`, `fix:`, `docs:`, `test:`, `build:`, `refactor:`, with `!` for a breaking change

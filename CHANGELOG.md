@@ -7,13 +7,16 @@
 - The MIT license is now in a `LICENSE` file (the README already announced it, but the repository
   had no license text).
 - `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct, and issue and pull request templates.
-- Every jar declares an `Automatic-Module-Name`: `dev.traqueur.conduit.core`, `.redis`,
-  `.rabbitmq`, `.nats`.
+- Every jar declares an `Automatic-Module-Name`: `fr.traqueur.conduit`, `fr.traqueur.conduit.redis`,
+  `fr.traqueur.conduit.rabbitmq`, `fr.traqueur.conduit.nats`, after its packages.
+- Complete POMs (description, license, developer, SCM, issue tracker) and signed artifacts, as
+  Maven Central requires.
 
 ### Changed
 
 - **The Maven groupId is now `dev.traqueur.conduit`** (it was `fr.traqueur.conduit`), and the
-  artifacts will be published on Maven Central only.
+  artifacts are published on Maven Central only, from a `vX.Y.Z` tag. The Java packages keep
+  their names (`fr.traqueur.conduit...`).
 - **`conduit-bom` only aligns Conduit's own modules.** It no longer constrains Gson, SLF4J,
   Lettuce, the RabbitMQ client or jnats. Importing it used to change libraries the application
   does not use through Conduit: with the 3.0.0 BOM, an application on `conduit-rabbitmq` that
