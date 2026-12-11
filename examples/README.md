@@ -69,9 +69,9 @@ Server-2 received: This message is only for server-2
 ### 3. AcknowledgmentExample.java
 
 **What it demonstrates:**
-- Request-response pattern with acknowledgments
-- AcknowledgeablePacket interface
-- Success and failure acknowledgment handling
+- Request-response with a typed reply
+- `AcknowledgeablePacket<String>` and a `(packet, reply)` handler
+- A reply, and an `AckException` when there is none
 - Timeout configuration
 
 **Run it:**
@@ -328,7 +328,7 @@ If ACK futures timeout:
 **Solution:**
 1. Increase timeout value: `.sendWithAck(Duration.ofSeconds(30))`
 2. Verify receiver has handler registered
-3. Check receiver is calling `ackCallback.accept()`
+3. Check the receiver's handler calls `reply.ok(...)` (or `reply.fail(...)`)
 4. Review network latency
 
 ## Next Steps

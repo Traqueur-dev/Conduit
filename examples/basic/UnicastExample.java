@@ -57,9 +57,8 @@ public class UnicastExample {
     }
 
     private static void registerHandler(Conduit conduit, String instanceName) {
-        conduit.registerHandler(DirectMessagePacket.class, (packet, ackCallback) -> {
+        conduit.registerHandler(DirectMessagePacket.class, packet -> {
             System.out.println(instanceName + " received: " + packet.message());
-            return null;
         });
     }
 

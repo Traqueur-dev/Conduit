@@ -1,62 +1,57 @@
 package fr.traqueur.conduit.packet;
 
-import fr.traqueur.conduit.core.AckResponse;
 import fr.traqueur.conduit.core.Conduit;
 
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Interface for packets that require acknowledgment responses (broadcast with ACK).
- * 
- * <p>Example:</p>
+ * A packet broadcast to every instance, whose sender waits for a reply of type {@code R}: the
+ * first instance whose handler replies wins. {@code Void} makes it a plain acknowledgment.
+ *
  * <pre>
- * public record ConfigReloadPacket() implements AcknowledgeablePacket {}
- * 
- * // Send and wait for acknowledgment
- * new ConfigReloadPacket()
- *     .sendWithAck()
- *     .thenAccept(ack -> {
- *         if (ack.success()) {
- *             System.out.println("Config reloaded!");
- *         }
- *     });
+ * public record ListPlayers() implements AcknowledgeablePacket&lt;List&lt;PlayerInfo&gt;&gt; {}
+ * public record ReloadConfig() implements AcknowledgeablePacket&lt;Void&gt; {}
+ *
+ * new ListPlayers().sendWithAck().thenAccept(players -&gt; ...);
  * </pre>
  *
+ * <p>The reply type is read from the {@code implements} clause, so it must be concrete there:
+ * a packet that implements this interface without a type argument is refused at registration.</p>
+ *
+ * @param <R> the reply type
  * @author Traqueur
+ * @see fr.traqueur.conduit.handler.AckHandler
  */
-public interface AcknowledgeablePacket extends Packet {
-    
+public interface AcknowledgeablePacket<R> extends Packet {
+
     /**
-     * Regular send is not supported for acknowledgeable packets.
-     * Use {@link #sendWithAck()} instead.
+     * Not supported: an acknowledgeable packet is sent with {@link #sendWithAck()}.
      *
-     * @throws UnsupportedOperationException always thrown
+     * @throws UnsupportedOperationException always
      */
     @Override
     default CompletableFuture<Void> send() {
         throw new UnsupportedOperationException(
-            "Use sendWithAck() for acknowledgeable packets. Regular send() is not supported."
-        );
+                "Use sendWithAck() for acknowledgeable packets. Regular send() is not supported.");
     }
-    
+
     /**
-     * Sends this packet via broadcast and waits for an acknowledgment response.
-     * Waits at most 5 seconds.
-     * 
-     * @return a CompletableFuture containing the acknowledgment response
+     * Broadcasts this packet through the default instance and waits at most 5 seconds for a reply.
+     *
+     * @return a future of the reply, as {@link Conduit#sendWithAck(AcknowledgeablePacket, Duration)}
      */
-    default CompletableFuture<AckResponse> sendWithAck() {
+    default CompletableFuture<R> sendWithAck() {
         return sendWithAck(Duration.ofSeconds(5));
     }
-    
+
     /**
-     * Sends this packet via broadcast and waits for an acknowledgment response with custom timeout.
-     * 
-     * @param timeout how long to wait for the acknowledgment
-     * @return a CompletableFuture containing the acknowledgment response
+     * Broadcasts this packet through the default instance and waits for a reply.
+     *
+     * @param timeout how long to wait for the reply
+     * @return a future of the reply, as {@link Conduit#sendWithAck(AcknowledgeablePacket, Duration)}
      */
-    default CompletableFuture<AckResponse> sendWithAck(Duration timeout) {
+    default CompletableFuture<R> sendWithAck(Duration timeout) {
         return Conduit.getInstance().sendWithAck(this, timeout);
     }
 }

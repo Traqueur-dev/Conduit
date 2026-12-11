@@ -1,6 +1,5 @@
 package examples.advanced;
 
-import fr.traqueur.conduit.core.AckResponse;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 import fr.traqueur.conduit.redis.RedisConfig;
@@ -11,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class LoadBalancingExample {
 
-    public record WorkTaskPacket(int taskId, String workload) implements TargetableAcknowledgeablePacket {}
+    public record WorkTaskPacket(int taskId, String workload) implements TargetableAcknowledgeablePacket<String> {}
 
     private static final AtomicInteger taskCounter = new AtomicInteger(0);
 
@@ -39,22 +39,17 @@ public class LoadBalancingExample {
 
             // Register packet and handler
             worker.registerPacket(WorkTaskPacket.class);
-            worker.registerHandler(WorkTaskPacket.class, (packet, ackCallback) -> {
+            worker.registerHandler(WorkTaskPacket.class, (packet, reply) -> {
                 try {
                     // Simulate work processing
                     System.out.println(workerId + " processing task " + packet.taskId());
                     Thread.sleep(500 + new Random().nextInt(1000));
 
-                    String result = "Task " + packet.taskId() + " completed by " + workerId;
-                    if (ackCallback != null) {
-                        ackCallback.accept(AckResponse.ok(result));
-                    }
-                } catch (Exception e) {
-                    if (ackCallback != null) {
-                        ackCallback.accept(AckResponse.fail(e.getMessage()));
-                    }
+                    reply.ok("Task " + packet.taskId() + " completed by " + workerId);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    reply.fail("worker interrupted");
                 }
-                return null;
             });
 
             worker.start();
@@ -69,7 +64,7 @@ public class LoadBalancingExample {
         // Distribute 10 tasks across workers using round-robin
         System.out.println("Distributing 10 tasks across " + workers.size() + " workers...\n");
 
-        List<CompletableFuture<AckResponse>> futures = new ArrayList<>();
+        List<CompletableFuture<String>> futures = new ArrayList<>();
 
         for (int i = 0; i < 10; i++) {
             int taskId = taskCounter.incrementAndGet();
@@ -78,7 +73,7 @@ public class LoadBalancingExample {
             System.out.println("Assigning task " + taskId + " to " + targetWorker);
 
             WorkTaskPacket task = new WorkTaskPacket(taskId, "Sample workload " + taskId);
-            CompletableFuture<AckResponse> future = task.sendWithAck(targetWorker, Duration.ofSeconds(10));
+            CompletableFuture<String> future = task.sendWithAck(targetWorker, Duration.ofSeconds(10));
 
             futures.add(future);
         }
@@ -86,17 +81,14 @@ public class LoadBalancingExample {
         // Wait for all tasks to complete
         System.out.println("\nWaiting for all tasks to complete...\n");
 
-        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
-
         // Print results
         int successCount = 0;
-        for (CompletableFuture<AckResponse> future : futures) {
-            AckResponse ack = future.get();
-            if (ack.success()) {
-                System.out.println("✓ " + ack.message());
+        for (CompletableFuture<String> future : futures) {
+            try {
+                System.out.println("✓ " + future.join());
                 successCount++;
-            } else {
-                System.out.println("✗ Failed: " + ack.message());
+            } catch (CompletionException e) {
+                System.out.println("✗ Failed: " + e.getCause().getMessage());
             }
         }
 

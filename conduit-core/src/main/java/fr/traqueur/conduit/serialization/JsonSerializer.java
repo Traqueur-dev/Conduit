@@ -3,8 +3,8 @@ package fr.traqueur.conduit.serialization;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.TypeAdapter;
-import fr.traqueur.conduit.packet.Packet;
 
+import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -41,17 +41,15 @@ public class JsonSerializer implements Serializer {
     }
     
     @Override
-    public byte[] serialize(Packet packet) {
-        String json = gson.toJson(packet, packet.getClass());
-        return json.getBytes(StandardCharsets.UTF_8);
+    public byte[] serialize(Object value, Type type) {
+        return gson.toJson(value, type).getBytes(StandardCharsets.UTF_8);
     }
-    
+
     @Override
-    public <T extends Packet> T deserialize(byte[] data, Class<T> packetClass) {
-        String json = new String(data, StandardCharsets.UTF_8);
-        return gson.fromJson(json, packetClass);
+    public <T> T deserialize(byte[] data, Type type) {
+        return gson.fromJson(new String(data, StandardCharsets.UTF_8), type);
     }
-    
+
     @Override
     public String type() {
         return "json";

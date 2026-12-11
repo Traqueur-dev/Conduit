@@ -29,14 +29,12 @@ public class MultiTransportExample {
         rabbitInstance.registerPacket(EventPacket.class);
 
         // Register handler on Redis instance
-        redisInstance.registerHandler(EventPacket.class, (packet, ackCallback) -> {
+        redisInstance.registerHandler(EventPacket.class, packet -> {
             System.out.println("[Redis Instance] Received: " + packet.eventType() + " - " + packet.data());
-            return null;
         });
         // Register handler on RabbitMQ instance
-        rabbitInstance.registerHandler(EventPacket.class, (packet, ackCallback) -> {
+        rabbitInstance.registerHandler(EventPacket.class, packet -> {
             System.out.println("[RabbitMQ Instance] Received: " + packet.eventType() + " - " + packet.data());
-            return null;
         });
 
         // Start both

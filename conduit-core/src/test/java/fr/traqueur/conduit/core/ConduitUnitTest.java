@@ -27,7 +27,7 @@ class ConduitUnitTest {
 
     public record Ping(String value) implements Packet {}
 
-    public record AckPing(String value) implements AcknowledgeablePacket {}
+    public record AckPing(String value) implements AcknowledgeablePacket<Void> {}
 
     @PacketMeta(channel = "custom")
     public record Custom(String value) implements Packet {}
@@ -116,7 +116,7 @@ class ConduitUnitTest {
             c.registerPacket(Ping.class);
             c.start();
         }
-        receiver.registerHandler(Ping.class, (packet, ack) -> { handled.incrementAndGet(); return null; });
+        receiver.registerHandler(Ping.class, packet -> { handled.incrementAndGet(); });
 
         receiver.shutdown();
         sender.send(new Ping("in flight")).get(5, TimeUnit.SECONDS);
@@ -143,7 +143,7 @@ class ConduitUnitTest {
 
         conduit.start();
         AtomicInteger handled = new AtomicInteger();
-        conduit.registerHandler(Ping.class, (packet, ack) -> { handled.incrementAndGet(); return null; });
+        conduit.registerHandler(Ping.class, packet -> { handled.incrementAndGet(); });
         other.send(new Ping("after retry")).get(5, TimeUnit.SECONDS);
         assertThat(handled.get()).isEqualTo(1);
         conduit.shutdown();
@@ -166,7 +166,7 @@ class ConduitUnitTest {
         receiver.registerPacket(Custom.class).get(5, TimeUnit.SECONDS);
 
         AtomicInteger handled = new AtomicInteger();
-        receiver.registerHandler(Custom.class, (packet, ack) -> { handled.incrementAndGet(); return null; });
+        receiver.registerHandler(Custom.class, packet -> { handled.incrementAndGet(); });
         sender.send(new Custom("now subscribed")).get(5, TimeUnit.SECONDS);
         assertThat(handled.get()).isEqualTo(1);
         sender.shutdown();
@@ -184,7 +184,7 @@ class ConduitUnitTest {
             c.start();
         }
         AtomicReference<String> thread = new AtomicReference<>();
-        receiver.registerHandler(Ping.class, (packet, ack) -> { thread.set(Thread.currentThread().getName()); return null; });
+        receiver.registerHandler(Ping.class, packet -> { thread.set(Thread.currentThread().getName()); });
 
         sender.send(new Ping("x")).get(5, TimeUnit.SECONDS);
         await().atMost(5, TimeUnit.SECONDS).until(() -> thread.get() != null);
@@ -198,7 +198,7 @@ class ConduitUnitTest {
 
     public record Kick(String value) implements TargetablePacket {}
 
-    public record Sync(String value) implements TargetableAcknowledgeablePacket {}
+    public record Sync(String value) implements TargetableAcknowledgeablePacket<Void> {}
 
     @Test
     @DisplayName("send() refuses what the packet's interface does not offer, like its default methods")
@@ -257,7 +257,7 @@ class ConduitUnitTest {
         Conduit undecodable = Conduit.builder().transport(bus.transport()).instanceId("undecodable").unregistered()
                 .serializer(new JsonSerializer() {
                     @Override
-                    public <T extends Packet> T deserialize(byte[] data, Class<T> packetClass) {
+                    public <T> T deserialize(byte[] data, java.lang.reflect.Type type) {
                         throw new IllegalArgumentException("secret detail of the decoder");
                     }
                 }).build();
@@ -265,17 +265,99 @@ class ConduitUnitTest {
             c.registerPacket(Sync.class);
             c.start();
         }
-        thrower.registerHandler(Sync.class, (packet, ack) -> { throw new IllegalStateException("secret detail of the handler"); });
+        thrower.registerHandler(Sync.class, packet -> { throw new IllegalStateException("secret detail of the handler"); });
 
-        AckResponse handlerNack = sender.sendWithAck(new Sync("x"), "thrower", Duration.ofSeconds(5)).get(10, TimeUnit.SECONDS);
-        AckResponse decodeNack = sender.sendWithAck(new Sync("x"), "undecodable", Duration.ofSeconds(5)).get(10, TimeUnit.SECONDS);
+        AckException handlerNack = BaseConduitIntegrationTest.ackFailure(sender.sendWithAck(new Sync("x"), "thrower", Duration.ofSeconds(5)));
+        AckException decodeNack = BaseConduitIntegrationTest.ackFailure(sender.sendWithAck(new Sync("x"), "undecodable", Duration.ofSeconds(5)));
 
-        assertThat(handlerNack.success()).isFalse();
-        assertThat(handlerNack.message()).isEqualTo("Handler failed");
-        assertThat(decodeNack.success()).isFalse();
-        assertThat(decodeNack.message()).isEqualTo("Cannot decode packet");
+        assertThat(handlerNack.reason()).isEqualTo(AckException.Reason.HANDLER_FAILED);
+        assertThat(handlerNack).hasMessage("The handler of 'Sync' failed on thrower");
+        assertThat(decodeNack.reason()).isEqualTo(AckException.Reason.CANNOT_DECODE);
+        assertThat(decodeNack).hasMessage("undecodable could not decode 'Sync'");
         for (Conduit c : java.util.List.of(sender, thrower, undecodable)) {
             c.shutdown();
         }
+    }
+
+    public record Lookup(String key) implements TargetableAcknowledgeablePacket<Map<String, Integer>> {}
+
+    @SuppressWarnings("rawtypes")
+    public record RawAck(String value) implements AcknowledgeablePacket {}
+
+    @Test
+    @DisplayName("Registration refuses an acknowledgeable packet without reply type, and a plain handler for a valued reply")
+    void registrationChecksReplyTypes() {
+        Conduit conduit = Conduit.builder().transport(new InMemoryBus().transport()).unregistered().build();
+
+        assertThatThrownBy(() -> conduit.registerPacket(RawAck.class))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("must declare a concrete reply type");
+        assertThatThrownBy(() -> conduit.registerHandler(Lookup.class, packet -> { }))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Lookup replies with java.util.Map<java.lang.String, java.lang.Integer>: "
+                        + "register a handler that takes (packet, reply)");
+        conduit.registerHandler(Lookup.class, (packet, reply) -> reply.ok(Map.of(packet.key(), 1)));
+        conduit.registerHandler(Sync.class, packet -> { }); // Void: a plain handler is fine
+        conduit.shutdown();
+    }
+
+    @Test
+    @DisplayName("A reply that cannot be serialized is answered with HANDLER_FAILED and counted")
+    void unserializableReplyIsAHandlerFailure() throws Exception {
+        InMemoryBus bus = new InMemoryBus();
+        Conduit asker = Conduit.builder().transport(bus.transport()).instanceId("asker").unregistered().build();
+        Conduit answerer = Conduit.builder().transport(bus.transport()).instanceId("answerer").unregistered()
+                .serializer(new JsonSerializer() {
+                    @Override
+                    public byte[] serialize(Object value, java.lang.reflect.Type type) {
+                        if (value instanceof Map) {
+                            throw new IllegalStateException("secret detail of the serializer");
+                        }
+                        return super.serialize(value, type);
+                    }
+                }).build();
+        for (Conduit c : java.util.List.of(asker, answerer)) {
+            c.registerPacket(Lookup.class);
+            c.start();
+        }
+        answerer.registerHandler(Lookup.class, (packet, reply) -> reply.ok(Map.of("k", 1)));
+
+        AckException failure = BaseConduitIntegrationTest.ackFailure(
+                asker.sendWithAck(new Lookup("k"), "answerer", Duration.ofSeconds(5)));
+
+        assertThat(failure.reason()).isEqualTo(AckException.Reason.HANDLER_FAILED);
+        assertThat(failure.getMessage()).doesNotContain("secret");
+        assertThat(answerer.metrics().handlerFailures()).isEqualTo(1);
+        asker.shutdown();
+        answerer.shutdown();
+    }
+
+    @Test
+    @DisplayName("An ACK response with an unknown status is refused: counted, and the request keeps waiting")
+    void unknownAckStatusIsRefused() throws Exception {
+        InMemoryBus bus = new InMemoryBus();
+        Conduit asker = Conduit.builder().transport(bus.transport()).instanceId("asker").unregistered().build();
+        asker.registerPacket(Sync.class);
+        asker.start();
+        // A fake responder that answers every request with status 99.
+        var fake = bus.transport();
+        fake.connect();
+        fake.subscribeUnicast("conduit:packets", "fake", (channel, data) -> {
+            try {
+                fr.traqueur.conduit.internal.PacketEnvelope request = fr.traqueur.conduit.internal.PacketEnvelope.decode(data);
+                byte[] ack = fr.traqueur.conduit.internal.PacketEnvelope.ackResponse("ack-1", System.currentTimeMillis(), "fake",
+                        "", request.replyChannel(), request.senderId(), request.packetId(), null, (byte) 99, null, null).encode(null);
+                fake.sendTo(request.replyChannel(), request.senderId(), ack);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }).get(5, TimeUnit.SECONDS);
+
+        var pending = asker.sendWithAck(new Sync("x"), "fake", Duration.ofMillis(500));
+
+        assertThat(asker.metrics().refused()).isEqualTo(1);
+        assertThatThrownBy(() -> pending.get(5, TimeUnit.SECONDS)).hasCauseInstanceOf(java.util.concurrent.TimeoutException.class);
+        asker.shutdown();
+        fake.close();
     }
 }

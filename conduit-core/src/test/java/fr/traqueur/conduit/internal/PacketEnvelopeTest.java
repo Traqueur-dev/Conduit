@@ -1,13 +1,11 @@
 package fr.traqueur.conduit.internal;
 
-import fr.traqueur.conduit.core.AckResponse;
 import fr.traqueur.conduit.security.HmacSigner;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.util.Arrays;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,14 +40,15 @@ class PacketEnvelopeTest {
     @Test
     @DisplayName("An ACK envelope round-trips, signed, the signature covering everything before it")
     void ackRoundTripSigned() throws Exception {
-        AckResponse ack = new AckResponse(null, false, "nope", Instant.ofEpochMilli(99));
         byte[] bytes = PacketEnvelope.ackResponse("id-2", 5L, "responder", "", "c:ack", "requester", "id-1",
-                SIGNER.keyId(), ack).encode(SIGNER);
+                SIGNER.keyId(), (byte) 6, "nope", new byte[]{7, 8}).encode(SIGNER);
 
         PacketEnvelope env = PacketEnvelope.decode(bytes);
         assertThat(env.isAckResponse()).isTrue();
         assertThat(env.ackId()).isEqualTo("id-1");
-        assertThat(env.ackResponseBody()).isEqualTo(new AckResponse("id-1", false, "nope", Instant.ofEpochMilli(99)));
+        assertThat(env.ackStatus()).isEqualTo((byte) 6);
+        assertThat(env.ackMessage()).isEqualTo("nope");
+        assertThat(env.payload()).containsExactly(7, 8);
         assertThat(env.keyId()).isEqualTo("key-1");
         assertThat(env.signature()).isEqualTo(SIGNER.sign(env.signedData()));
         assertThat(bytes).startsWith(env.signedData());

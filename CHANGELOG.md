@@ -4,6 +4,46 @@
 
 ### Breaking changes
 
+- **Acknowledgeable packets declare a typed reply.** `AcknowledgeablePacket<R>` and
+  `TargetableAcknowledgeablePacket<R>` take the reply type, read from the `implements` clause
+  (`implements TargetableAcknowledgeablePacket<PlayerInfo>`, `<List<PlayerInfo>>`...); `<Void>`
+  is a plain acknowledgment. `sendWithAck` returns a `CompletableFuture<R>` of the reply. A packet
+  that implements either interface without a type argument is refused at registration.
+- **One `registerHandler` for every packet, two handler shapes.** `packet -> ...`
+  (`PacketHandler`, now `void handle(T packet) throws Exception`) for a packet without reply, and
+  for an acknowledgeable packet with a `Void` reply, acknowledged when the handler returns.
+  `(packet, reply) -> reply.ok(value)` (`AckHandler`) for an acknowledgeable packet: `reply.ok`
+  answers with a value, `reply.fail(reason)` refuses; only the first call counts, from any thread.
+  A plain handler registered for a packet whose reply is not `Void` is refused. Handlers no longer
+  return a future.
+- **`AckResponse` is removed.** When there is no reply, the future fails with an `AckException`
+  whose `reason()` says why: `REFUSED` (with the handler's `refusal()`), `HANDLER_FAILED`,
+  `NO_HANDLER`, `UNKNOWN_TYPE`, `CANNOT_DECODE`, `REJECTED`, or `INVALID_REPLY` when the sender
+  cannot decode the reply.
+- **`Serializer` takes the declared type:** `serialize(Object value, Type type)` and
+  `deserialize(byte[] data, Type type)`, so that replies need not be packets.
+- **Envelope format version 3:** an ACK response carries a status and the serialized reply. 3.x
+  and 4.x instances cannot share a bus.
+
+  Migrating from 3.0:
+
+  ```java
+  // 3.0
+  record Reload() implements AcknowledgeablePacket {}
+  conduit.registerHandler(Reload.class, (packet, ack) -> { reload(); ack.accept(AckResponse.ok()); return null; });
+  conduit.registerHandler(Chat.class, (packet, ack) -> { show(packet); return null; });
+  new Reload().sendWithAck().thenAccept(ack -> { if (ack.success()) ... });
+
+  // 4.0
+  record Reload() implements AcknowledgeablePacket<Void> {}
+  conduit.registerHandler(Reload.class, packet -> reload());
+  conduit.registerHandler(Chat.class, packet -> show(packet));
+  new Reload().sendWithAck().thenRun(...);              // fails with an AckException when refused
+  ```
+
+  A 3.0 handler that sent `AckResponse.ok(message)` replies with a `String` instead
+  (`AcknowledgeablePacket<String>`, `reply.ok(message)`), and one that sent
+  `AckResponse.fail(reason)` calls `reply.fail(reason)`.
 - **ACK timeouts are a `Duration`.** `Conduit.sendWithAck(packet, Duration)`,
   `sendWithAck(packet, targetId, Duration)`, and the packet default methods
   `sendWithAck(Duration)` and `sendWithAck(targetId, Duration)` replace the `long timeoutMs`
@@ -24,11 +64,11 @@
   `isAckResponse()`, `ackId()`, `keyId()`. The payload is no longer reachable from a policy; the
   verifier still gets the signed bytes and the signature as arguments. A policy written as a
   lambda that only uses these accessors compiles unchanged.
-- **A NACK no longer carries the receiver's exception messages.** When a handler throws, the
-  sender gets `Handler failed` instead of the exception's message; when the payload cannot be
-  decoded, `Cannot decode packet` without the decoder's message. The cause is still logged by
-  the receiver. A handler that wants to send a reason back answers with
-  `AckResponse.fail(reason)`.
+- **A failed acknowledgment no longer carries the receiver's exception messages.** When a
+  handler throws or the packet cannot be decoded, the sender gets an `AckException` of reason
+  `HANDLER_FAILED` or `CANNOT_DECODE`, without the exception's message; the cause is still
+  logged by the receiver. A handler that wants to send a reason back refuses with
+  `reply.fail(reason)`.
 
 ### Added
 
