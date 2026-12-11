@@ -72,11 +72,23 @@ import java.util.function.Consumer;
  * timeout, on the JDK's delay thread): continue on your own thread with
  * {@code thenAcceptAsync(callback, executor)}, e.g. the server's main thread.</p>
  *
+ * <p>Limits: an envelope larger than {@linkplain Builder#maxEnvelopeBytes(int) maxEnvelopeBytes}
+ * (1 MiB by default) is neither sent nor read, and at most
+ * {@linkplain Builder#maxPendingHandlers(int) maxPendingHandlers} packets (10,000 by default) wait
+ * for their handler: beyond, a packet is rejected rather than queued, so that a flood or a slow
+ * handler cannot exhaust the memory. Reception never blocks the transport.</p>
+ *
  * @author Traqueur
  */
 public class Conduit {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(Conduit.class);
+
+    /** The default {@linkplain Builder#maxEnvelopeBytes(int) envelope size limit}: 1 MiB. */
+    public static final int DEFAULT_MAX_ENVELOPE_BYTES = 1024 * 1024;
+
+    /** The default {@linkplain Builder#maxPendingHandlers(int) limit of packets waiting for their handler}. */
+    public static final int DEFAULT_MAX_PENDING_HANDLERS = 10_000;
 
     private static final Map<String, Conduit> instances = new ConcurrentHashMap<>();
     private static volatile Conduit defaultInstance;
@@ -98,6 +110,8 @@ public class Conduit {
     private final EnvelopeSigner signer;
     private final EnvelopeVerifier verifier;
     private final Duration maxClockSkew;
+    private final int maxEnvelopeBytes;
+    private final int maxPendingHandlers;
     private final Clock clock;
 
     private final PacketRegistry packetRegistry = new PacketRegistry();
@@ -142,6 +156,8 @@ public class Conduit {
         this.signer = b.signer;
         this.verifier = b.verifier;
         this.maxClockSkew = b.maxClockSkew;
+        this.maxEnvelopeBytes = b.maxEnvelopeBytes;
+        this.maxPendingHandlers = b.maxPendingHandlers;
         this.clock = b.clock;
 
         LOGGER.info("Conduit initialized with transport: {}, serializer: {}, compressor: {}, signed: {}, verified: {}",
@@ -650,6 +666,10 @@ public class Conduit {
     }
 
     private void receive(String channel, byte[] data, boolean broadcast) {
+        if (data.length > maxEnvelopeBytes) {
+            refuse(null, data.length + " bytes on " + channel + ", over maxEnvelopeBytes (" + maxEnvelopeBytes + ")");
+            return;
+        }
         PacketEnvelope envelope;
         try {
             envelope = PacketEnvelope.decode(data);
@@ -754,7 +774,13 @@ public class Conduit {
     private void dispatch(PacketEnvelope envelope, Packet packet, Registration registration) {
         String wire = registration.wireName();
         EnvelopeReply reply = new EnvelopeReply(envelope, registration.replyType());
+        if (metrics.enterHandlerQueue() > maxPendingHandlers) {
+            metrics.leaveHandlerQueue();
+            reject(envelope, wire, maxPendingHandlers + " packets already wait for their handler (maxPendingHandlers)");
+            return;
+        }
         Runnable task = () -> {
+            metrics.leaveHandlerQueue();
             boolean found;
             try {
                 found = handlerRegistry.dispatch(packet, reply);
@@ -772,10 +798,19 @@ public class Conduit {
         try {
             handlerExecutor.execute(task);
         } catch (RejectedExecutionException e) {
-            metrics.recordHandlerFailure(wire);
-            LOGGER.warn("Handler executor refused packet '{}' from {}: dropped", wire, envelope.senderId(), e);
-            answerUnhandled(envelope, AckException.Reason.REJECTED);
+            metrics.leaveHandlerQueue();
+            reject(envelope, wire, "the handler executor refused it (" + e + ")");
         }
+    }
+
+    /** Drops a packet this instance cannot take now: counted, logged at most once a minute per sender, NACKed. */
+    private void reject(PacketEnvelope envelope, String wire, String why) {
+        metrics.recordRejected(wire);
+        if (logAllowed(envelope.senderId())) {
+            LOGGER.warn("Rejected packet '{}' from {}: {} (further warnings for this sender muted for a minute)",
+                    wire, envelope.senderId(), why);
+        }
+        answerUnhandled(envelope, AckException.Reason.REJECTED);
     }
 
     /**
@@ -892,7 +927,15 @@ public class Conduit {
             PacketEnvelope ack = PacketEnvelope.ackResponse(UUID.randomUUID().toString(), clock.millis(), instanceId,
                     transport.channelPrefix(), request.replyChannel(), request.senderId(), request.packetId(),
                     signer != null ? signer.keyId() : null, status, message, payload);
-            transport.sendTo(request.replyChannel(), request.senderId(), ack.encode(signer))
+            byte[] data = ack.encode(signer);
+            if (data.length > maxEnvelopeBytes && status != AckException.Reason.HANDLER_FAILED.code()) {
+                metrics.recordHandlerFailure(request.wireName());
+                LOGGER.warn("The answer to '{}' is {} bytes once encoded, over maxEnvelopeBytes ({}): answered {}",
+                        request.wireName(), data.length, maxEnvelopeBytes, AckException.Reason.HANDLER_FAILED);
+                sendAck(request, AckException.Reason.HANDLER_FAILED.code(), null, null);
+                return;
+            }
+            transport.sendTo(request.replyChannel(), request.senderId(), data)
                     .whenComplete((v, error) -> {
                         if (error != null) {
                             LOGGER.warn("Failed to send ACK for {} to {}", request.packetId(), request.senderId(), unwrap(error));
@@ -905,10 +948,13 @@ public class Conduit {
 
     private void refuse(PacketEnvelope envelope, String reason) {
         metrics.recordRefused(envelope != null ? envelope.wireName() : null);
-        String sender = envelope != null ? envelope.senderId() : "?";
-        if (logAllowed(sender)) {
+        if (envelope == null) {
+            if (logAllowed("?")) {
+                LOGGER.warn("Refused bytes: {} (further refusals of undecoded bytes muted for a minute)", reason);
+            }
+        } else if (logAllowed(envelope.senderId())) {
             LOGGER.warn("Refused envelope from {}: {} ({}; further refusals from this sender muted for a minute)",
-                    sender, reason, envelope);
+                    envelope.senderId(), reason, envelope);
         }
     }
 
@@ -934,7 +980,12 @@ public class Conduit {
         PacketEnvelope envelope = PacketEnvelope.packet(packetId, clock.millis(), instanceId,
                 transport.channelPrefix(), registration.channel(), targetId, registration.wireName(),
                 replyChannel, signer != null ? signer.keyId() : null, payload);
-        return envelope.encode(signer);
+        byte[] data = envelope.encode(signer);
+        if (data.length > maxEnvelopeBytes) {
+            throw new IllegalArgumentException("Packet '" + registration.wireName() + "' is " + data.length
+                    + " bytes once encoded, over maxEnvelopeBytes (" + maxEnvelopeBytes + ")");
+        }
+        return data;
     }
 
     private CompletableFuture<Void> subscribeChannel(String channel) {
@@ -1017,6 +1068,8 @@ public class Conduit {
         private EnvelopeVerifier verifier;
         private Duration maxClockSkew = Duration.ofSeconds(30);
         private Clock clock = Clock.systemUTC();
+        private int maxEnvelopeBytes = DEFAULT_MAX_ENVELOPE_BYTES;
+        private int maxPendingHandlers = DEFAULT_MAX_PENDING_HANDLERS;
 
         private Builder() {
         }
@@ -1168,6 +1221,51 @@ public class Conduit {
          */
         public Builder maxClockSkew(Duration maxClockSkew) {
             this.maxClockSkew = maxClockSkew;
+            return this;
+        }
+
+        /**
+         * The largest envelope, in bytes, this instance sends or reads: header, signature and
+         * (compressed) payload. Default: {@value Conduit#DEFAULT_MAX_ENVELOPE_BYTES} (1 MiB), the
+         * default limit of a NATS server.
+         *
+         * <p>Sending a larger packet fails the future with an {@link IllegalArgumentException} and
+         * sends nothing. A larger envelope received is refused before it is decoded (dropped,
+         * counted in {@link ConduitMetrics#refused()}). A reply or refusal that would be larger is
+         * replaced by a {@link AckException.Reason#HANDLER_FAILED HANDLER_FAILED} answer. Give every
+         * instance of a bus the same limit.</p>
+         *
+         * @param maxEnvelopeBytes the limit, in bytes; {@link Integer#MAX_VALUE} for none
+         * @return this builder
+         * @throws IllegalArgumentException if the limit is not positive
+         */
+        public Builder maxEnvelopeBytes(int maxEnvelopeBytes) {
+            if (maxEnvelopeBytes <= 0) {
+                throw new IllegalArgumentException("maxEnvelopeBytes must be positive: " + maxEnvelopeBytes);
+            }
+            this.maxEnvelopeBytes = maxEnvelopeBytes;
+            return this;
+        }
+
+        /**
+         * How many received packets may wait for their handler to start, on any
+         * {@linkplain #handlerExecutor(Executor) handler executor}. Default:
+         * {@value Conduit#DEFAULT_MAX_PENDING_HANDLERS}.
+         *
+         * <p>Beyond, a packet is rejected instead of queued: dropped, counted in
+         * {@link ConduitMetrics#rejected()}, logged at most once a minute per sender, and answered
+         * with {@link AckException.Reason#REJECTED REJECTED} if it was sent to this instance with an
+         * ACK request. {@link ConduitMetrics#pendingHandlers()} gives the current number.</p>
+         *
+         * @param maxPendingHandlers the limit; {@link Integer#MAX_VALUE} for none
+         * @return this builder
+         * @throws IllegalArgumentException if the limit is not positive
+         */
+        public Builder maxPendingHandlers(int maxPendingHandlers) {
+            if (maxPendingHandlers <= 0) {
+                throw new IllegalArgumentException("maxPendingHandlers must be positive: " + maxPendingHandlers);
+            }
+            this.maxPendingHandlers = maxPendingHandlers;
             return this;
         }
 
