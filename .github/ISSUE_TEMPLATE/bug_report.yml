@@ -1,0 +1,48 @@
+name: Bug report
+description: Something does not work as documented.
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Conduit version
+      placeholder: "3.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport
+      options:
+        - Redis
+        - RabbitMQ
+        - NATS
+        - In-memory
+        - Custom transport
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Broker and Java versions
+      placeholder: "Redis 7.4, Java 21.0.5"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: Minimal reproducer
+      description: The smallest code that shows the problem.
+      render: java
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and stack traces
+      render: text

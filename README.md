@@ -613,8 +613,9 @@ Run tests (requires Docker for integration tests):
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see
+[SECURITY.md](SECURITY.md).
 
 ## Support
 
-For issues and questions, please use the [GitHub Issues](https://github.com/your-repo/conduit/issues) page.
+For issues and questions, please use the [GitHub Issues](https://github.com/Traqueur-dev/Conduit/issues) page.
