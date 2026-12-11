@@ -10,5 +10,5 @@
 
 - [ ] Targets `develop`
 - [ ] `./gradlew build javadoc` passes
-- [ ] Behaviour shared by all transports is covered in `BaseConduitIntegrationTest`
+- [ ] Behaviour shared by all transports is covered in `TransportTck`
 - [ ] Documentation and `CHANGELOG.md` updated if users will notice the change

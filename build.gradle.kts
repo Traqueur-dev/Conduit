@@ -17,6 +17,7 @@ val publishedModules = mapOf(
     "conduit-redis" to "Redis Pub/Sub transport for Conduit (Lettuce)",
     "conduit-rabbitmq" to "RabbitMQ transport for Conduit (AMQP client)",
     "conduit-nats" to "NATS transport for Conduit (jnats)",
+    "conduit-transport-tck" to "The test suite every Conduit transport must pass (JUnit)",
     "conduit-bom" to "Conduit Bill of Materials: aligns the versions of the Conduit modules",
 )
 

@@ -41,8 +41,8 @@ Security issues are the exception: do not open a public issue, follow [SECURITY.
 
 ## What a change is expected to include
 
-- **Tests.** Behaviour shared by every transport belongs in `BaseConduitIntegrationTest`
-  (in `conduit-core` tests), which runs on the in-memory, Redis, RabbitMQ and NATS transports.
+- **Tests.** Behaviour shared by every transport belongs in `TransportTck`
+  (`conduit-transport-tck`), which runs on the in-memory, Redis, RabbitMQ and NATS transports.
   Transport-specific behaviour goes in that transport's own tests.
 - **Symmetry across transports.** What one transport offers (channel prefix, provided
   client or connection, failing futures, `NoRouteException` on a unicast without recipient,

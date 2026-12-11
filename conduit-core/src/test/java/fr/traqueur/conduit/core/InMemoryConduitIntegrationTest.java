@@ -1,5 +1,6 @@
 package fr.traqueur.conduit.core;
 
+import fr.traqueur.conduit.tck.TransportTck;
 import fr.traqueur.conduit.memory.InMemoryBus;
 import fr.traqueur.conduit.transport.Transport;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * The shared suite on the synchronous in-memory bus — what proves it behaves like Redis — plus
  * the failures only it can simulate.
  */
-class InMemoryConduitIntegrationTest extends BaseConduitIntegrationTest {
+class InMemoryConduitIntegrationTest extends TransportTck {
 
     private final InMemoryBus bus = new InMemoryBus();
 

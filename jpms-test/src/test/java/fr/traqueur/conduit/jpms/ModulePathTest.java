@@ -27,7 +27,7 @@ class ModulePathTest {
             .withExposedPorts(6379);
 
     @Container
-    static RabbitMQContainer rabbitmq = new RabbitMQContainer(DockerImageName.parse("rabbitmq:3.12-alpine"));
+    static RabbitMQContainer rabbitmq = new RabbitMQContainer(DockerImageName.parse("rabbitmq:4.4-alpine"));
 
     @Container
     static GenericContainer<?> nats = new GenericContainer<>(DockerImageName.parse("nats:2.15-alpine"))

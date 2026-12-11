@@ -14,16 +14,7 @@ tasks.named<Javadoc>("javadoc") {
     }
 }
 
-// The shared transport suite (BaseConduitIntegrationTest), for the transport modules' tests.
-val testJar = tasks.register<Jar>("testJar") {
-    archiveClassifier.set("tests")
-    from(sourceSets.test.get().output)
-}
-
-configurations {
-    create("testArtifacts")
-}
-
-artifacts {
-    add("testArtifacts", testJar)
+// The shared transport suite, run on the in-memory transport.
+dependencies {
+    testImplementation(project(":conduit-transport-tck"))
 }

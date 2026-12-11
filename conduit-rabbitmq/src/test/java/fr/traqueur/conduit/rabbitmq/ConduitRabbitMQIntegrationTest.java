@@ -1,6 +1,6 @@
 package fr.traqueur.conduit.rabbitmq;
 
-import fr.traqueur.conduit.core.BaseConduitIntegrationTest;
+import fr.traqueur.conduit.tck.TransportTck;
 import fr.traqueur.conduit.transport.Transport;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -11,10 +11,10 @@ import org.testcontainers.utility.DockerImageName;
  * The shared suite on a real RabbitMQ.
  */
 @Testcontainers
-class ConduitRabbitMQIntegrationTest extends BaseConduitIntegrationTest {
+class ConduitRabbitMQIntegrationTest extends TransportTck {
 
     @Container
-    static RabbitMQContainer rabbitmq = new RabbitMQContainer(DockerImageName.parse("rabbitmq:3.12-alpine"));
+    static RabbitMQContainer rabbitmq = new RabbitMQContainer(DockerImageName.parse("rabbitmq:4.4-alpine"));
 
     @Override
     protected Transport newTransport(String channelPrefix) {

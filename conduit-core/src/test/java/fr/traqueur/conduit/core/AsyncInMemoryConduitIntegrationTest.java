@@ -1,5 +1,6 @@
 package fr.traqueur.conduit.core;
 
+import fr.traqueur.conduit.tck.TransportTck;
 import fr.traqueur.conduit.memory.InMemoryBus;
 import fr.traqueur.conduit.transport.Transport;
 import org.junit.jupiter.api.AfterEach;
@@ -10,7 +11,7 @@ import java.time.Duration;
  * The shared suite on the asynchronous in-memory bus: delivery on another thread, in order, as a
  * real transport does it.
  */
-class AsyncInMemoryConduitIntegrationTest extends BaseConduitIntegrationTest {
+class AsyncInMemoryConduitIntegrationTest extends TransportTck {
 
     private final InMemoryBus bus = InMemoryBus.async();
 

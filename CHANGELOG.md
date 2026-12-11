@@ -84,7 +84,7 @@
   had no license text).
 - `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct, and issue and pull request templates.
 - **Every jar is a Java module** (`module-info`): `fr.traqueur.conduit`, `fr.traqueur.conduit.redis`,
-  `fr.traqueur.conduit.rabbitmq`, `fr.traqueur.conduit.nats`. `fr.traqueur.conduit.internal` is
+  `fr.traqueur.conduit.rabbitmq`, `fr.traqueur.conduit.nats`, `fr.traqueur.conduit.tck`. `fr.traqueur.conduit.internal` is
   not exported. A transport module requires the core and its client library transitively, and
   `fr.traqueur.conduit.redis` also requires the Netty modules Lettuce needs, which a modular
   application would otherwise not load (`NoClassDefFoundError: io/netty/resolver/dns/DnsCnameCache`
@@ -101,6 +101,10 @@
   conduit runs, and an adapter registered this way replaces the built-in one for its type.
 - [docs/SERIALIZATION.md](docs/SERIALIZATION.md): supported types, custom adapters,
   polymorphism, evolving a packet across versions, and another serializer (Jackson).
+- **`conduit-transport-tck`**: the suite every transport passes, published to check another
+  transport. Extend `TransportTck` and implement `newTransport(channelPrefix)`: JUnit runs 47
+  tests. It is in the BOM, and replaces the unpublished test jar of `conduit-core`. See
+  [docs/TRANSPORTS.md](docs/TRANSPORTS.md).
 - Limits against floods and oversized messages: `Builder.maxEnvelopeBytes(int)` (1 MiB by
   default) and `Builder.maxPendingHandlers(int)` (10,000 by default, whatever the handler
   executor), with `ConduitMetrics.rejected()` and the gauge `ConduitMetrics.pendingHandlers()`.
@@ -119,6 +123,8 @@
   used Lettuce 6.8.1 for its own needs was moved to Lettuce 7.8.0; it now keeps 6.8.1. Each
   transport module still depends on the client version it is built and tested with.
 - The Javadoc documents every public element and the build fails on a Javadoc warning.
+- The RabbitMQ transport is tested on RabbitMQ 4.4 (it was 3.12, which is no longer supported);
+  it uses no feature RabbitMQ 4.4 reports as deprecated.
 - The build uses Gradle 9.9 and compiles with `--release 21`, so the bytecode and the JDK API
   used are those of Java 21 whatever JDK runs the build.
 

@@ -81,7 +81,7 @@ dependencies {
 #### Java modules
 
 Every jar is a Java module: `fr.traqueur.conduit` (core), `fr.traqueur.conduit.redis`,
-`fr.traqueur.conduit.rabbitmq` and `fr.traqueur.conduit.nats`. A transport module brings the core
+`fr.traqueur.conduit.rabbitmq`, `fr.traqueur.conduit.nats` and `fr.traqueur.conduit.tck`. A transport module brings the core
 and its client library with it. Gson builds your packets and replies by reflection, so open their
 package to it:
 
@@ -591,6 +591,9 @@ text a receiver sends to the sender.
 - **NATS**: Uses jnats with one dispatcher. Publishes and confirms (`PING`/`PONG`, permission violations) on a thread of its own; a unicast is a request answered with a delivery receipt.
 - **In-memory** (`InMemoryBus`, in `conduit-core`): the same semantics in-process, for tests.
 
+Another backend plugs in by implementing `Transport`; `conduit-transport-tck` checks that it
+behaves like these four. See [docs/TRANSPORTS.md](docs/TRANSPORTS.md).
+
 ACKs travel back on one reply channel per instance (`<defaultChannel>:ack`, unicast to the
 requester), subscribed once at start.
 
@@ -623,8 +626,9 @@ bus.dropAcks(1);                // the next ACK never arrives: the request times
 InMemoryBus.async();            // delivery on a background thread, in order
 ```
 
-The shared suite `BaseConduitIntegrationTest` (test artifact of `conduit-core`) runs on every
-transport; a transport module only provides `newTransport()`.
+The shared suite `TransportTck` (artifact `conduit-transport-tck`) runs on every transport; a
+transport module only provides `newTransport(channelPrefix)`. It is published, to check your own
+transport too: see [docs/TRANSPORTS.md](docs/TRANSPORTS.md).
 
 ## Performance Considerations
 
@@ -638,7 +642,7 @@ transport; a transport module only provides `newTransport()`.
 
 - Java 21 or higher
 - Redis 6+ (for Redis transport)
-- RabbitMQ 3.8+ (for RabbitMQ transport)
+- RabbitMQ 4.4 (for RabbitMQ transport: the version the tests run on; older versions are not tested)
 - NATS Server 2.2+ (for NATS transport: "no responders")
 
 ## Building from Source

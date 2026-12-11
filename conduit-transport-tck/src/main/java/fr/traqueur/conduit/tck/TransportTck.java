@@ -1,7 +1,10 @@
-package fr.traqueur.conduit.core;
+package fr.traqueur.conduit.tck;
 
 import fr.traqueur.conduit.compression.GzipCompressor;
-import fr.traqueur.conduit.internal.PacketEnvelope;
+import fr.traqueur.conduit.core.AckException;
+import fr.traqueur.conduit.core.Conduit;
+import fr.traqueur.conduit.core.PacketMeta;
+import fr.traqueur.conduit.serialization.Serializer;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
 import fr.traqueur.conduit.packet.Packet;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
@@ -40,64 +43,178 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.awaitility.Awaitility.await;
 
 /**
- * Behaviour every transport must have, run on each of them: in-memory, Redis, RabbitMQ.
+ * The behaviour every {@link Transport} must give Conduit: broadcast, unicast, acknowledgments and
+ * typed replies, custom channels and prefixes, ordering, failures, limits, signed envelopes...
+ * Conduit's own transports (in-memory, Redis, RabbitMQ, NATS) pass it.
  *
- * <p>Subclasses only say how to make a transport on their shared backend. Every instance built
- * here talks through a fresh transport on that same backend.</p>
+ * <p>To check a transport, extend this class in a test and say how to make a transport on a
+ * backend shared by the whole test class; JUnit runs the inherited tests:</p>
+ *
+ * <pre>{@code
+ * class MyTransportTckTest extends TransportTck {
+ *     @Override
+ *     protected Transport newTransport(String channelPrefix) {
+ *         return MyTransport.builder().server(server).channelPrefix(channelPrefix).build();
+ *     }
+ * }
+ * }</pre>
+ *
+ * <p>Every instance a test builds talks through a fresh transport from
+ * {@link #newTransport(String)}, on that same backend. Override {@link #settle()} for a backend
+ * that delivers faster or slower than half a second, and {@link #builder(String, String)} to
+ * configure every instance (a handler executor, for example).</p>
+ *
+ * @author Traqueur
  */
-public abstract class BaseConduitIntegrationTest {
+public abstract class TransportTck {
 
+    /** Creates the suite. */
+    protected TransportTck() {
+    }
+
+    /** An instance named {@code instance-1}, started before each test with the standard packets registered. */
     protected Conduit conduit1;
+    /** An instance named {@code instance-2}, started before each test with the standard packets registered. */
     protected Conduit conduit2;
     private final List<Conduit> extra = new ArrayList<>();
     private final List<Transport> rawTransports = new ArrayList<>();
     private final List<ExecutorService> executors = new ArrayList<>();
 
     // Test packets
+
+    /**
+     * A broadcast on the default channel.
+     *
+     * @param senderId the sender
+     * @param message  the text
+     */
     public record ChatMessagePacket(UUID senderId, String message) implements Packet {}
+    /**
+     * A broadcast on a custom channel.
+     *
+     * @param playerId the player
+     * @param playerName the name
+     */
 
     @PacketMeta(channel = "player-events")
     public record PlayerJoinPacket(UUID playerId, String playerName) implements Packet {}
 
+    /**
+     * A unicast.
+     *
+     * @param playerId the player
+     * @param reason the reason
+     */
     public record PlayerKickPacket(UUID playerId, String reason) implements TargetablePacket {}
 
+    /**
+     * A broadcast with a {@code String} reply.
+     *
+     * @param config the configuration
+     */
     public record ConfigReloadPacket(String config) implements AcknowledgeablePacket<String> {}
 
+    /**
+     * A unicast with a {@code String} reply.
+     *
+     * @param data the data
+     */
     public record DataSyncPacket(String data) implements TargetableAcknowledgeablePacket<String> {}
+    /**
+     * A broadcast with a plain acknowledgment, on its own channel.
+     *
+     * @param value the value
+     */
 
     @PacketMeta(channel = "late", wire = "test.late.v1")
     public record LatePacket(String value) implements AcknowledgeablePacket<Void> {}
+    /**
+     * A unicast with a plain acknowledgment, on a channel shared with {@link SharedB}.
+     *
+     * @param value the value
+     */
 
     @PacketMeta(channel = "shared", wire = "test.shared.a.v1")
     public record SharedA(String value) implements TargetableAcknowledgeablePacket<Void> {}
+    /**
+     * A broadcast on a channel shared with {@link SharedA}.
+     *
+     * @param value the value
+     */
 
     @PacketMeta(channel = "shared", wire = "test.shared.b.v1")
     public record SharedB(String value) implements Packet {}
+    /**
+     * A packet with an explicit wire name.
+     *
+     * @param shopId the shop
+     */
 
     @PacketMeta(wire = "test.rotation.v1")
     public record RotationV1(String shopId) implements Packet {}
+    /**
+     * {@link RotationV1} after a rename of its class: same wire name.
+     *
+     * @param shopId the shop
+     */
 
     @PacketMeta(wire = "test.rotation.v1")
     public record RenamedRotation(String shopId) implements Packet {}
+    /**
+     * A broadcast with a reply, for the signed envelope tests.
+     *
+     * @param value the value
+     */
 
     @PacketMeta(channel = "secure", wire = "test.secure.v1")
     public record SecurePacket(String value) implements AcknowledgeablePacket<String> {}
+    /**
+     * A broadcast on another channel, for the signed envelope tests.
+     *
+     * @param value the value
+     */
 
     @PacketMeta(channel = "secure-other", wire = "test.secure.other.v1")
     public record OtherSecurePacket(String value) implements Packet {}
 
+    /**
+     * A broadcast numbered for the ordering tests.
+     *
+     * @param n the number
+     */
     public record SequencePacket(int n) implements Packet {}
 
+    /**
+     * A reply value.
+     *
+     * @param name the name
+     * @param level the level
+     * @param tags the tags
+     */
     public record PlayerInfo(String name, int level, List<String> tags) {}
+    /**
+     * A unicast with a record reply.
+     *
+     * @param name the player
+     */
 
     @PacketMeta(channel = "replies", wire = "test.get-player.v1")
     public record GetPlayer(String name) implements TargetableAcknowledgeablePacket<PlayerInfo> {}
+    /**
+     * A broadcast with a generic reply.
+     */
 
     @PacketMeta(channel = "replies", wire = "test.list-players.v1")
     public record ListPlayers() implements AcknowledgeablePacket<List<PlayerInfo>> {}
+    /**
+     * A unicast with {@code java.time} and {@code Optional} in the packet and the reply.
+     *
+     * @param name the player
+     * @param server the server, if known
+     * @param askedAt when the question was asked
+     */
 
     @PacketMeta(channel = "replies", wire = "test.last-seen.v1")
     public record LastSeen(String name, Optional<String> server, Instant askedAt)
@@ -112,29 +229,53 @@ public abstract class BaseConduitIntegrationTest {
     public record AskNumberAsText() implements TargetableAcknowledgeablePacket<String> {}
 
     /**
+     * Makes a transport on the backend shared by the whole test class.
+     *
      * @param channelPrefix the channel prefix, {@code ""} for none
-     * @return a new, unconnected transport on the backend shared by the whole test
+     * @return a new, unconnected transport
+     * @throws Exception if the transport cannot be made
      */
     protected abstract Transport newTransport(String channelPrefix) throws Exception;
 
     /**
-     * @return a new, unconnected transport without prefix
+     * Makes a transport without channel prefix.
+     *
+     * @return a new, unconnected transport
+     * @throws Exception if the transport cannot be made
      */
     protected Transport newTransport() throws Exception {
         return newTransport("");
     }
 
     /**
-     * @return how long to wait before asserting that something did NOT arrive
+     * How long to wait before asserting that something did not arrive. Default: half a second.
+     *
+     * @return the delay
      */
     protected Duration settle() {
         return Duration.ofMillis(500);
     }
 
+    /**
+     * A builder for an instance on a new transport without prefix.
+     *
+     * @param instanceId the instance id
+     * @return the builder
+     * @throws Exception if the transport cannot be made
+     */
     protected Conduit.Builder builder(String instanceId) throws Exception {
         return builder(instanceId, "");
     }
 
+    /**
+     * A builder for every instance of the suite: a new transport, the instance id, and the
+     * default channel {@code conduit-test}.
+     *
+     * @param instanceId    the instance id
+     * @param channelPrefix the channel prefix of the transport
+     * @return the builder
+     * @throws Exception if the transport cannot be made
+     */
     protected Conduit.Builder builder(String instanceId, String channelPrefix) throws Exception {
         return Conduit.builder()
                 .transport(newTransport(channelPrefix))
@@ -142,7 +283,13 @@ public abstract class BaseConduitIntegrationTest {
                 .defaultChannel("conduit-test");
     }
 
-    /** Builds, registers the standard packets, starts, and tears down after the test. */
+    /**
+     * Builds an instance, registers the standard packets, starts it, and shuts it down after the test.
+     *
+     * @param builder the builder
+     * @return the started instance
+     * @throws Exception if the instance cannot start
+     */
     protected Conduit started(Conduit.Builder builder) throws Exception {
         Conduit conduit = builder.build();
         extra.add(conduit);
@@ -170,7 +317,6 @@ public abstract class BaseConduitIntegrationTest {
             raw.close();
         }
         executors.forEach(ExecutorService::shutdownNow);
-        Conduit.resetAll();
     }
 
     private void registerPackets(Conduit conduit) {
@@ -395,17 +541,32 @@ public abstract class BaseConduitIntegrationTest {
     void undecodablePayloadIsRefused() throws Exception {
         AtomicInteger got = new AtomicInteger();
         conduit2.registerHandler(ChatMessagePacket.class, packet -> { got.incrementAndGet(); });
-        byte[] garbage = PacketEnvelope.packet(UUID.randomUUID().toString(), System.currentTimeMillis(), "old-version",
-                "", "conduit-test", "instance-2", "ChatMessagePacket", null, null,
-                "not json {".getBytes(StandardCharsets.UTF_8)).encode(null);
+        // An older version of the application, whose payloads this one cannot read.
+        Conduit old = started(builder("old-version").serializer(new Serializer() {
+            @Override
+            public byte[] serialize(Object value, java.lang.reflect.Type type) {
+                return "not json {".getBytes(StandardCharsets.UTF_8);
+            }
 
-        rawTransport().sendTo("conduit-test", "instance-2", garbage).get(10, TimeUnit.SECONDS);
+            @Override
+            public <T> T deserialize(byte[] data, java.lang.reflect.Type type) {
+                throw new IllegalArgumentException("not readable");
+            }
+
+            @Override
+            public String type() {
+                return "garbage";
+            }
+        }));
+
+        old.send(new ChatMessagePacket(UUID.randomUUID(), "unreadable")).get(10, TimeUnit.SECONDS);
         await().atMost(10, TimeUnit.SECONDS).until(() -> conduit2.metrics().refused() == 1);
 
         conduit1.send(new ChatMessagePacket(UUID.randomUUID(), "fine")).get(10, TimeUnit.SECONDS);
         await().atMost(10, TimeUnit.SECONDS).until(() -> got.get() == 1);
         assertThat(conduit2.metrics().received()).isEqualTo(1);
     }
+
 
     // ===== 1. Wire names =====
 
@@ -755,7 +916,7 @@ public abstract class BaseConduitIntegrationTest {
      * @param future the future
      * @return the exception
      */
-    protected static AckException ackFailure(CompletableFuture<?> future) {
+    public static AckException ackFailure(CompletableFuture<?> future) {
         Throwable thrown = catchThrowable(() -> future.get(15, TimeUnit.SECONDS));
         assertThat(thrown).isInstanceOf(ExecutionException.class).hasCauseInstanceOf(AckException.class);
         return (AckException) thrown.getCause();
@@ -1124,4 +1285,31 @@ public abstract class BaseConduitIntegrationTest {
         await().atMost(10, TimeUnit.SECONDS).until(() -> conduit2.metrics().unknownType() == 1);
         assertThat(conduit2.metrics().byWire()).doesNotContainKey("test.rotation.v1");
     }
+
+    // ===== Waiting =====
+
+    private static Await await() {
+        return new Await();
+    }
+
+    /** Polls a condition until it holds, or fails the test after a timeout. */
+    private static final class Await {
+        private long timeoutNanos = TimeUnit.SECONDS.toNanos(10);
+
+        Await atMost(long amount, TimeUnit unit) {
+            this.timeoutNanos = unit.toNanos(amount);
+            return this;
+        }
+
+        void until(java.util.concurrent.Callable<Boolean> condition) throws Exception {
+            long deadline = System.nanoTime() + timeoutNanos;
+            while (!Boolean.TRUE.equals(condition.call())) {
+                if (System.nanoTime() - deadline > 0) {
+                    throw new AssertionError("Condition not met within " + Duration.ofNanos(timeoutNanos));
+                }
+                Thread.sleep(10);
+            }
+        }
+    }
+
 }
