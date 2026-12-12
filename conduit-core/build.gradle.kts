@@ -3,15 +3,18 @@ dependencies {
     api("org.slf4j:slf4j-api:2.0.17")
 }
 
-val testJar by tasks.registering(Jar::class) {
-    archiveClassifier.set("tests")
-    from(sourceSets.test.get().output)
+// fr.traqueur.conduit.internal is not exported: the published Javadoc leaves it out, and reads its
+// compiled classes for the references the public classes make to it.
+tasks.named<Javadoc>("javadoc") {
+    exclude("fr/traqueur/conduit/internal/**")
+    val classes = sourceSets.main.get().output.classesDirs
+    inputs.files(classes)
+    doFirst {
+        (options as StandardJavadocDocletOptions).addStringOption("-patch-module", "fr.traqueur.conduit=${classes.asPath}")
+    }
 }
 
-configurations {
-    create("testArtifacts")
-}
-
-artifacts {
-    add("testArtifacts", testJar)
+// The shared transport suite, run on the in-memory transport.
+dependencies {
+    testImplementation(project(":conduit-transport-tck"))
 }

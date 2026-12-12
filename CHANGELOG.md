@@ -1,5 +1,175 @@
 # Changelog
 
+## 4.0.0 — Typed replies
+
+A major version: an acknowledgeable packet declares the type of its reply, and the sender gets
+that value, or an `AckException` that says why there is none. The wire format changes (envelope
+version 3): 3.x and 4.0 instances cannot share a bus, so every instance of a bus is upgraded at
+once. The artifacts move to Maven Central, under the groupId `dev.traqueur.conduit`. Upgrading
+from 3.x: [MIGRATING.md](MIGRATING.md).
+
+### Breaking changes
+
+- **Acknowledgeable packets declare a typed reply.** `AcknowledgeablePacket<R>` and
+  `TargetableAcknowledgeablePacket<R>` take the reply type, read from the `implements` clause
+  (`implements TargetableAcknowledgeablePacket<PlayerInfo>`, `<List<PlayerInfo>>`...); `<Void>`
+  is a plain acknowledgment. `sendWithAck` returns a `CompletableFuture<R>` of the reply. A packet
+  that implements either interface without a type argument is refused at registration.
+- **One `registerHandler` for every packet, two handler shapes.** `packet -> ...`
+  (`PacketHandler`, now `void handle(T packet) throws Exception`) for a packet without reply, and
+  for an acknowledgeable packet with a `Void` reply, acknowledged when the handler returns.
+  `(packet, reply) -> reply.ok(value)` (`AckHandler`) for an acknowledgeable packet: `reply.ok`
+  answers with a value, `reply.fail(reason)` refuses; only the first call counts, from any thread.
+  A plain handler registered for a packet whose reply is not `Void` is refused. Handlers no longer
+  return a future.
+- **`AckResponse` is removed.** When there is no reply, the future fails with an `AckException`
+  whose `reason()` says why: `REFUSED` (with the handler's `refusal()`), `HANDLER_FAILED`,
+  `NO_HANDLER`, `UNKNOWN_TYPE`, `CANNOT_DECODE`, `REJECTED`, or `INVALID_REPLY` when the sender
+  cannot decode the reply.
+- **`Serializer` takes the declared type:** `serialize(Object value, Type type)` and
+  `deserialize(byte[] data, Type type)`, so that replies need not be packets.
+- **Envelope format version 3:** an ACK response carries a status and the serialized reply. 3.x
+  and 4.x instances cannot share a bus.
+
+  Migrating from 3.0:
+
+  ```java
+  // 3.0
+  record Reload() implements AcknowledgeablePacket {}
+  conduit.registerHandler(Reload.class, (packet, ack) -> { reload(); ack.accept(AckResponse.ok()); return null; });
+  conduit.registerHandler(Chat.class, (packet, ack) -> { show(packet); return null; });
+  new Reload().sendWithAck().thenAccept(ack -> { if (ack.success()) ... });
+
+  // 4.0
+  record Reload() implements AcknowledgeablePacket<Void> {}
+  conduit.registerHandler(Reload.class, packet -> reload());
+  conduit.registerHandler(Chat.class, packet -> show(packet));
+  new Reload().sendWithAck().thenRun(...);              // fails with an AckException when refused
+  ```
+
+  A 3.0 handler that sent `AckResponse.ok(message)` replies with a `String` instead
+  (`AcknowledgeablePacket<String>`, `reply.ok(message)`), and one that sent
+  `AckResponse.fail(reason)` calls `reply.fail(reason)`.
+- **ACK timeouts are a `Duration`.** `Conduit.sendWithAck(packet, Duration)`,
+  `sendWithAck(packet, targetId, Duration)`, and the packet default methods
+  `sendWithAck(Duration)` and `sendWithAck(targetId, Duration)` replace the `long timeoutMs`
+  overloads. A zero or negative timeout throws an `IllegalArgumentException` before anything is
+  sent.
+- **`Conduit.ConduitBuilder` is renamed `Conduit.Builder`.** `Conduit.builder()` is unchanged.
+- **`getType()` is renamed `type()`** on `Transport`, `Serializer` and `Compressor`, like the
+  other accessors of the API (`instanceId()`, `metrics()`). A custom transport, serializer or
+  compressor must rename its method.
+- **`Serializer` and `Compressor` declare `throws IOException`** instead of `throws Exception`.
+  `JsonSerializer` declares no checked exception. A failure may still be thrown unchecked.
+- **The envelope codec and the registries are internal.** `PacketEnvelope` (its factories,
+  `encode`, `decode`, `MalformedEnvelopeException`), `PacketRegistry` and `HandlerRegistry` move
+  to `fr.traqueur.conduit.internal`, which is not part of the API and not in the Javadoc.
+  `EnvelopeVerifier.verify` and `EnvelopePolicy.check` now receive a read-only
+  `fr.traqueur.conduit.security.Envelope`: `packetId()`, `timestamp()`, `senderId()`,
+  `namespace()`, `channel()`, `target()`, `wireName()`, `requiresAck()`, `replyChannel()`,
+  `isAckResponse()`, `ackId()`, `keyId()`. The payload is no longer reachable from a policy; the
+  verifier still gets the signed bytes and the signature as arguments. A policy written as a
+  lambda that only uses these accessors compiles unchanged.
+- **A failed acknowledgment no longer carries the receiver's exception messages.** When a
+  handler throws or the packet cannot be decoded, the sender gets an `AckException` of reason
+  `HANDLER_FAILED` or `CANNOT_DECODE`, without the exception's message; the cause is still
+  logged by the receiver. A handler that wants to send a reason back refuses with
+  `reply.fail(reason)`.
+- **`JsonSerializer` writes a slightly different JSON.** Null fields are written (`"clan":null`)
+  instead of omitted, `byte[]` is a Base64 string instead of an array of numbers, and an integral
+  number read into an `Object` (in a `Map<String, Object>`) is a `Long` instead of a `Double`.
+- **Packets over 1 MiB are neither sent nor read by default** (`maxEnvelopeBytes`), and at most
+  10,000 received packets wait for their handler (`maxPendingHandlers`); beyond, a packet is
+  rejected instead of queued. Both limits can be raised, or removed with `Integer.MAX_VALUE`.
+- **A packet the handler executor refuses is counted in `ConduitMetrics.rejected()`**, no longer
+  in `handlerFailures()`. `ConduitMetrics.Counts` gains a `rejected` component.
+
+### Added
+
+- The MIT license is now in a `LICENSE` file (the README already announced it, but the repository
+  had no license text).
+- `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct, and issue and pull request templates.
+- **Every jar is a Java module** (`module-info`): `fr.traqueur.conduit`, `fr.traqueur.conduit.redis`,
+  `fr.traqueur.conduit.rabbitmq`, `fr.traqueur.conduit.nats`, `fr.traqueur.conduit.tck`. `fr.traqueur.conduit.internal` is
+  not exported. A transport module requires the core and its client library transitively, and
+  `fr.traqueur.conduit.redis` also requires the Netty modules Lettuce needs, which a modular
+  application would otherwise not load (`NoClassDefFoundError: io/netty/resolver/dns/DnsCnameCache`
+  at connection). An application module opens its packet packages to `com.google.gson`. The build
+  runs such an application on the module path against Redis, RabbitMQ and NATS.
+- Complete POMs (description, license, developer, SCM, issue tracker) and signed artifacts, as
+  Maven Central requires.
+- `JsonSerializer` supports the `java.time` types (`Instant`, `Duration`, `LocalDate`,
+  `ZonedDateTime`, `ZoneId`... as ISO-8601 text), `Optional` (its value, or `null` when empty) and
+  `byte[]` (Base64). On Java 21, Gson alone failed on `Instant` and `Optional` ("Failed making field
+  'java.time.Instant#seconds' accessible").
+- `JsonSerializer.registerTypeAdapterFactory`, for generic types and class hierarchies.
+  `registerTypeAdapter` and `registerTypeAdapterFactory` can be called from any thread while the
+  conduit runs, and an adapter registered this way replaces the built-in one for its type.
+- [docs/serialization.md](docs/serialization.md): supported types, custom adapters,
+  polymorphism, evolving a packet across versions, and another serializer (Jackson).
+- **`conduit-transport-tck`**: the suite every transport passes, published to check another
+  transport. Extend `TransportTck` and implement `newTransport(channelPrefix)`: JUnit runs 48
+  tests. It is in the BOM, and replaces the unpublished test jar of `conduit-core`. See
+  [docs/custom-transport.md](docs/custom-transport.md).
+- Limits against floods and oversized messages: `Builder.maxEnvelopeBytes(int)` (1 MiB by
+  default) and `Builder.maxPendingHandlers(int)` (10,000 by default, whatever the handler
+  executor), with `ConduitMetrics.rejected()` and the gauge `ConduitMetrics.pendingHandlers()`.
+  A packet too large fails its future before anything is sent; an envelope too large is refused
+  before it is decoded; a reply too large is answered with `HANDLER_FAILED`. Reception never
+  blocks the transport.
+
+### Changed
+
+- **The Maven groupId is now `dev.traqueur.conduit`** (it was `fr.traqueur.conduit`), and the
+  artifacts are published on Maven Central only, from a `vX.Y.Z` tag. The Java packages keep
+  their names (`fr.traqueur.conduit...`).
+- **`conduit-bom` only aligns Conduit's own modules.** It no longer constrains Gson, SLF4J,
+  Lettuce, the RabbitMQ client or jnats. Importing it used to change libraries the application
+  does not use through Conduit: with the 3.0.0 BOM, an application on `conduit-rabbitmq` that
+  used Lettuce 6.8.1 for its own needs was moved to Lettuce 7.8.0; it now keeps 6.8.1. Each
+  transport module still depends on the client version it is built and tested with.
+- The Javadoc documents every public element and the build fails on a Javadoc warning.
+- The RabbitMQ transport is tested on RabbitMQ 4.4 (it was 3.12, which is no longer supported);
+  it uses no feature RabbitMQ 4.4 reports as deprecated.
+- The build uses Gradle 9.9 and compiles with `--release 21`, so the bytecode and the JDK API
+  used are those of Java 21 whatever JDK runs the build.
+- **The examples check their outcome and run in the build** (`examplesTest`, part of `check`)
+  against Redis and RabbitMQ in containers; `./gradlew runExample -Pexample=...` runs one. They
+  no longer wait with fixed sleeps. `MultiTransportExample` sent its RabbitMQ packet through the
+  default instance, which was on Redis: it now sends through each named instance.
+- `QUICKSTART.md`, `DOCUMENTATION_INDEX.md` and the guide in `examples/README.md` are merged into
+  [docs/getting-started.md](docs/getting-started.md). The quick start claimed that an instance
+  prints the packets it broadcasts itself: it never receives them; the guide runs two instances.
+- [docs/guarantees.md](docs/guarantees.md): delivery, order, replies, broker outages and threads,
+  each statement a test run on Redis, RabbitMQ and NATS by every build (`guarantees-test`). The
+  README no longer promises "reliable delivery": delivery is at most once.
+- [docs/minecraft.md](docs/minecraft.md): a Paper/Folia plugin and a Velocity plugin, built as
+  written and run on Paper 1.21.11 and 26.3, Folia 1.21.11 and 26.3, Velocity 3.5.1 and 4.3.1:
+  shading and relocation, handlers on the server thread, replies back on it, shutdown.
+- [docs/tls.md](docs/tls.md): TLS on Redis, RabbitMQ and NATS, with a CA the JVM trusts or a
+  private one, run against brokers that only accept TLS (`TlsTest`). It names the two RabbitMQ
+  settings that skip a check: no `enableHostnameVerification()`, and `useSslProtocol()` without
+  an `SSLContext`, which trusts every certificate.
+- **The README is short and the reference moves to `docs/`**, one page per topic: packets,
+  replies, instances and handlers, brokers, limits and metrics, signed envelopes, testing, Java
+  modules, with an index in [docs/README.md](docs/README.md). The pages of `docs/` are renamed in
+  lower case (`docs/GUARANTEES.md` is now `docs/guarantees.md`, `docs/TRANSPORTS.md` is
+  `docs/custom-transport.md`...). Every snippet of the README and of the new pages runs in
+  `UsageTest`; the README no longer gives advice it does not test (the "Performance
+  considerations" and "Best practices" sections), and its requirements name the versions the
+  build runs on: Redis 7 and NATS Server 2.15, instead of "Redis 6+" and "NATS 2.2+".
+- [MIGRATING.md](MIGRATING.md): upgrading from 3.x, with the 3.x code next to the 4.0 code. The
+  4.0 code runs in `MigratingTest`; the 3.x code was run on 3.0.0, and so was a 3.0.0 instance
+  next to a 4.0.0 one, to describe what a mixed bus does.
+
+### Fixed
+
+- **A handler executor that throws something else than `RejectedExecutionException` now rejects
+  the packet** (counted in `rejected()`, NACKed with `REJECTED`). Before, the packet was lost
+  with an "Unexpected failure" log, the sender waited for its timeout, and `pendingHandlers()`
+  stayed one too high. On Folia, for example, Bukkit's scheduler throws
+  `UnsupportedOperationException`.
+
 ## 3.0.0 — 2026-12-10
 
 A major version: behaviours change, the send methods only accept the packets whose interface
@@ -117,7 +287,7 @@ instance cannot read each other's envelopes).
   badly signed, outside the clock skew, a replay, built for another channel, prefix or target, or
   refused by the policy. A refused envelope is counted, gets no NACK, and is logged at most once
   per sender per minute. ACK responses are signed and verified too. See
-  [docs/ENVELOPE.md](docs/ENVELOPE.md).
+  [docs/envelope.md](docs/envelope.md).
 - **Metrics.** `conduit.metrics()`: `sent`, `received`, `sendFailures`, `handlerFailures`,
   `refused`, `ackTimeouts`, `unknownType`, plus `byWire()` per registered wire name. They are
   `LongAdder`s, read without locking, and pull in no dependency.

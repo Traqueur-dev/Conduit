@@ -2,14 +2,18 @@ package fr.traqueur.conduit.core;
 
 import fr.traqueur.conduit.compression.Compressor;
 import fr.traqueur.conduit.compression.NoOpCompressor;
+import fr.traqueur.conduit.handler.AckHandler;
 import fr.traqueur.conduit.handler.PacketHandler;
+import fr.traqueur.conduit.handler.Reply;
+import fr.traqueur.conduit.internal.HandlerRegistry;
+import fr.traqueur.conduit.internal.PacketEnvelope;
+import fr.traqueur.conduit.internal.PacketRegistry;
+import fr.traqueur.conduit.internal.PacketRegistry.Registration;
+import fr.traqueur.conduit.internal.ReplyTypes;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
 import fr.traqueur.conduit.packet.Packet;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 import fr.traqueur.conduit.packet.TargetablePacket;
-import fr.traqueur.conduit.registry.HandlerRegistry;
-import fr.traqueur.conduit.registry.PacketRegistry;
-import fr.traqueur.conduit.registry.PacketRegistry.Registration;
 import fr.traqueur.conduit.security.EnvelopeSigner;
 import fr.traqueur.conduit.security.EnvelopeVerifier;
 import fr.traqueur.conduit.security.EnvelopeVerifier.Verdict;
@@ -19,6 +23,7 @@ import fr.traqueur.conduit.transport.Transport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.Type;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -35,9 +40,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -48,7 +53,7 @@ import java.util.function.Consumer;
  * <p>Instances built normally are kept in a static registry: the first becomes the default one
  * ({@link #getInstance()}), used by the default methods of {@link Packet}, and each can be found
  * by name ({@link #getInstance(String)}). An instance built
- * {@linkplain ConduitBuilder#unregistered() unregistered} stays out of that registry.</p>
+ * {@linkplain Builder#unregistered() unregistered} stays out of that registry.</p>
  *
  * <p>Packet types and handlers may be registered and removed at any time, before or after
  * {@link #start()}, concurrently with reception. Channels are reference-counted: a custom channel
@@ -60,17 +65,29 @@ import java.util.function.Consumer;
  * ran: one that does not know the type, has no handler or cannot decode the packet stays silent,
  * so it can never answer before the instance that does the work.</p>
  *
- * <p>Threads: handlers run on the {@linkplain ConduitBuilder#handlerExecutor(Executor) handler
+ * <p>Threads: handlers run on the {@linkplain Builder#handlerExecutor(Executor) handler
  * executor}, by default a single thread owned by this instance, never the transport's I/O
  * thread. The futures returned by {@code send*} complete on a transport thread (or, for an ACK
  * timeout, on the JDK's delay thread): continue on your own thread with
  * {@code thenAcceptAsync(callback, executor)}, e.g. the server's main thread.</p>
+ *
+ * <p>Limits: an envelope larger than {@linkplain Builder#maxEnvelopeBytes(int) maxEnvelopeBytes}
+ * (1 MiB by default) is neither sent nor read, and at most
+ * {@linkplain Builder#maxPendingHandlers(int) maxPendingHandlers} packets (10,000 by default) wait
+ * for their handler: beyond, a packet is rejected rather than queued, so that a flood or a slow
+ * handler cannot exhaust the memory. Reception never blocks the transport.</p>
  *
  * @author Traqueur
  */
 public class Conduit {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(Conduit.class);
+
+    /** The default {@linkplain Builder#maxEnvelopeBytes(int) envelope size limit}: 1 MiB. */
+    public static final int DEFAULT_MAX_ENVELOPE_BYTES = 1024 * 1024;
+
+    /** The default {@linkplain Builder#maxPendingHandlers(int) limit of packets waiting for their handler}. */
+    public static final int DEFAULT_MAX_PENDING_HANDLERS = 10_000;
 
     private static final Map<String, Conduit> instances = new ConcurrentHashMap<>();
     private static volatile Conduit defaultInstance;
@@ -92,6 +109,8 @@ public class Conduit {
     private final EnvelopeSigner signer;
     private final EnvelopeVerifier verifier;
     private final Duration maxClockSkew;
+    private final int maxEnvelopeBytes;
+    private final int maxPendingHandlers;
     private final Clock clock;
 
     private final PacketRegistry packetRegistry = new PacketRegistry();
@@ -112,7 +131,7 @@ public class Conduit {
     private final BiConsumer<String, byte[]> broadcastHandler = (ch, data) -> handleIncoming(ch, data, true);
     private final BiConsumer<String, byte[]> unicastHandler = (ch, data) -> handleIncoming(ch, data, false);
 
-    private Conduit(ConduitBuilder b, String registryKey) {
+    private Conduit(Builder b, String registryKey) {
         this.transport = b.transport;
         this.serializer = b.serializer;
         this.compressor = b.compressor;
@@ -136,14 +155,16 @@ public class Conduit {
         this.signer = b.signer;
         this.verifier = b.verifier;
         this.maxClockSkew = b.maxClockSkew;
+        this.maxEnvelopeBytes = b.maxEnvelopeBytes;
+        this.maxPendingHandlers = b.maxPendingHandlers;
         this.clock = b.clock;
 
         LOGGER.info("Conduit initialized with transport: {}, serializer: {}, compressor: {}, signed: {}, verified: {}",
-                transport.getType(), serializer.getType(), compressor.getType(), signer != null, verifier != null);
+                transport.type(), serializer.type(), compressor.type(), signer != null, verifier != null);
     }
 
     /**
-     * Gets the default instance: the first one built without {@link ConduitBuilder#unregistered()}.
+     * Gets the default instance: the first one built without {@link Builder#unregistered()}.
      *
      * @return the default instance
      * @throws IllegalStateException if there is none
@@ -161,7 +182,7 @@ public class Conduit {
     /**
      * Gets a named instance.
      *
-     * @param name the name given with {@link ConduitBuilder#name(String)}, or else the instance id
+     * @param name the name given with {@link Builder#name(String)}, or else the instance id
      * @return the instance
      * @throws IllegalArgumentException if no instance has that name
      */
@@ -272,18 +293,55 @@ public class Conduit {
     /**
      * Registers the handler of a packet type, replacing any previous one.
      *
+     * <p>For an {@link AcknowledgeablePacket} that declares {@code Void} as reply type, the
+     * acknowledgment is sent when the handler returns normally. An acknowledgeable packet with any
+     * other reply type needs an {@link AckHandler}, registered with
+     * {@link #registerHandler(Class, AckHandler)}.</p>
+     *
      * @param <T>         the packet type
      * @param packetClass the packet class
      * @param handler     the handler
+     * @throws IllegalArgumentException for an acknowledgeable packet whose reply type is not
+     *                                  {@code Void}
      */
     public <T extends Packet> void registerHandler(Class<T> packetClass, PacketHandler<T> handler) {
-        handlerRegistry.registerHandler(packetClass, handler);
+        Objects.requireNonNull(handler, "handler");
+        Type replyType = ReplyTypes.of(packetClass);
+        if (replyType != null && replyType != Void.class) {
+            throw new IllegalArgumentException(packetClass.getSimpleName() + " replies with "
+                    + replyType.getTypeName() + ": register a handler that takes (packet, reply)");
+        }
+        boolean acknowledged = replyType != null;
+        handlerRegistry.register(packetClass, (packet, reply) -> {
+            handler.handle(packetClass.cast(packet));
+            if (acknowledged) {
+                reply.ok(null);
+            }
+        });
+        LOGGER.debug("Registered handler for: {}", packetClass.getName());
+    }
+
+    /**
+     * Registers the handler of an acknowledgeable packet type, which answers through a
+     * {@link Reply}, replacing any previous one.
+     *
+     * @param <T>         the packet type
+     * @param <R>         the reply type
+     * @param packetClass the packet class
+     * @param handler     the handler
+     * @throws IllegalArgumentException if the packet declares no concrete reply type
+     */
+    @SuppressWarnings("unchecked")
+    public <T extends AcknowledgeablePacket<R>, R> void registerHandler(Class<T> packetClass, AckHandler<T, R> handler) {
+        Objects.requireNonNull(handler, "handler");
+        ReplyTypes.of(packetClass); // fails fast on a packet without a concrete reply type
+        handlerRegistry.register(packetClass, (packet, reply) -> handler.handle(packetClass.cast(packet), (Reply<R>) reply));
         LOGGER.debug("Registered handler for: {}", packetClass.getName());
     }
 
     /**
      * Removes the handler of a packet type. The type stays registered: its unicast packets are
-     * then answered with "No handler registered" when they require an ACK (broadcasts are not
+     * then answered with {@link AckException.Reason#NO_HANDLER} when they require an ACK (broadcasts are not
      * answered, see the class documentation).
      *
      * @param packetClass the packet class
@@ -317,13 +375,13 @@ public class Conduit {
     public CompletableFuture<Void> send(Packet packet) {
         Objects.requireNonNull(packet, "packet");
         if (packet instanceof TargetablePacket && packet instanceof AcknowledgeablePacket) {
-            throw unsupported(packet, "send()", "sendWithAck(packet, targetId, timeoutMs)");
+            throw unsupported(packet, "send()", "sendWithAck(packet, targetId, timeout)");
         }
         if (packet instanceof TargetablePacket) {
             throw unsupported(packet, "send()", "sendTo(packet, targetId)");
         }
         if (packet instanceof AcknowledgeablePacket) {
-            throw unsupported(packet, "send()", "sendWithAck(packet, timeoutMs)");
+            throw unsupported(packet, "send()", "sendWithAck(packet, timeout)");
         }
         return publish(packet, null, null);
     }
@@ -343,41 +401,55 @@ public class Conduit {
         Objects.requireNonNull(packet, "packet");
         Objects.requireNonNull(targetId, "targetId");
         if (packet instanceof AcknowledgeablePacket) {
-            throw unsupported(packet, "sendTo()", "sendWithAck(packet, targetId, timeoutMs)");
+            throw unsupported(packet, "sendTo()", "sendWithAck(packet, targetId, timeout)");
         }
         return publish(packet, targetId, null);
     }
 
     /**
-     * Broadcasts a packet and waits for the first acknowledgment.
+     * Broadcasts a packet and waits for the first reply.
      *
-     * @param packet    the packet
-     * @param timeoutMs how long to wait for the acknowledgment
-     * @return a future of the acknowledgment; fails as {@link #send(Packet)} does, or with a
-     *         {@link TimeoutException} if no acknowledgment arrived in time
+     * @param <R>     the reply type
+     * @param packet  the packet
+     * @param timeout how long to wait for the reply, strictly positive
+     * @return a future of the reply; fails as {@link #send(Packet)} does, with a
+     *         {@link TimeoutException} if no reply arrived in time, or with an
+     *         {@link AckException} if the receiver answered without a value
      * @throws UnsupportedOperationException for a {@link TargetableAcknowledgeablePacket}, which is
      *                                       never broadcast
+     * @throws IllegalArgumentException      if the timeout is zero or negative
      */
-    public CompletableFuture<AckResponse> sendWithAck(AcknowledgeablePacket packet, long timeoutMs) {
+    public <R> CompletableFuture<R> sendWithAck(AcknowledgeablePacket<R> packet, Duration timeout) {
         Objects.requireNonNull(packet, "packet");
+        requirePositive(timeout);
         if (packet instanceof TargetablePacket) {
-            throw unsupported(packet, "a broadcast sendWithAck()", "sendWithAck(packet, targetId, timeoutMs)");
+            throw unsupported(packet, "a broadcast sendWithAck()", "sendWithAck(packet, targetId, timeout)");
         }
-        return publishWithAck(packet, null, timeoutMs);
+        return publishWithAck(packet, null, timeout);
     }
 
     /**
-     * Sends a packet to one instance and waits for its acknowledgment.
+     * Sends a packet to one instance and waits for its reply.
      *
+     * @param <R>       the reply type
      * @param packet    the packet
      * @param targetId  the target instance id
-     * @param timeoutMs how long to wait for the acknowledgment
-     * @return a future, as for {@link #sendWithAck(AcknowledgeablePacket, long)}
+     * @param timeout   how long to wait for the reply, strictly positive
+     * @return a future, as for {@link #sendWithAck(AcknowledgeablePacket, Duration)}
+     * @throws IllegalArgumentException if the timeout is zero or negative
      */
-    public CompletableFuture<AckResponse> sendWithAck(TargetableAcknowledgeablePacket packet, String targetId, long timeoutMs) {
+    public <R> CompletableFuture<R> sendWithAck(TargetableAcknowledgeablePacket<R> packet, String targetId, Duration timeout) {
         Objects.requireNonNull(packet, "packet");
         Objects.requireNonNull(targetId, "targetId");
-        return publishWithAck(packet, targetId, timeoutMs);
+        requirePositive(timeout);
+        return publishWithAck(packet, targetId, timeout);
+    }
+
+    private static void requirePositive(Duration timeout) {
+        Objects.requireNonNull(timeout, "timeout");
+        if (timeout.isZero() || timeout.isNegative()) {
+            throw new IllegalArgumentException("timeout must be positive: " + timeout);
+        }
     }
 
     private static UnsupportedOperationException unsupported(Packet packet, String method, String instead) {
@@ -399,7 +471,7 @@ public class Conduit {
                 throw new IllegalStateException("Conduit " + instanceId + " is shut down");
             }
             if (!transport.isConnected()) {
-                throw new IllegalStateException("Transport " + transport.getType() + " is not connected");
+                throw new IllegalStateException("Transport " + transport.type() + " is not connected");
             }
             byte[] data = wrapPacket(packet, registration, targetId,
                     packetId != null ? packetId : UUID.randomUUID().toString(),
@@ -425,21 +497,29 @@ public class Conduit {
         return result;
     }
 
-    private CompletableFuture<AckResponse> publishWithAck(Packet packet, String targetId, long timeoutMs) {
+    @SuppressWarnings("unchecked")
+    private <R> CompletableFuture<R> publishWithAck(Packet packet, String targetId, Duration timeout) {
         String packetId = UUID.randomUUID().toString();
         Registration registration = packetRegistry.byClass(packet.getClass());
         String wire = registration != null ? registration.wireName() : null;
-        PendingAck pending = new PendingAck(new CompletableFuture<>(), targetId);
+        PendingAck pending = new PendingAck(new CompletableFuture<>(), targetId, wire,
+                registration != null ? registration.replyType() : null);
         pendingAcks.put(packetId, pending);
-        CompletableFuture<AckResponse> future = pending.future;
+        CompletableFuture<R> future = (CompletableFuture<R>) pending.future;
         future.whenComplete((ack, error) -> {
             pendingAcks.remove(packetId);
             if (error instanceof TimeoutException) {
                 metrics.recordAckTimeout(wire);
-                LOGGER.debug("ACK for {} ({}) timed out after {} ms", wire, packetId, timeoutMs);
+                LOGGER.debug("ACK for {} ({}) timed out after {}", wire, packetId, timeout);
             }
         });
-        future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS);
+        long nanos;
+        try {
+            nanos = timeout.toNanos();
+        } catch (ArithmeticException tooLong) { // beyond ~292 years: as good as never
+            nanos = Long.MAX_VALUE;
+        }
+        future.orTimeout(nanos, TimeUnit.NANOSECONDS);
         publish(packet, targetId, packetId).whenComplete((v, error) -> {
             if (error != null) {
                 future.completeExceptionally(error);
@@ -532,7 +612,7 @@ public class Conduit {
         try {
             transport.close();
         } catch (Exception e) {
-            LOGGER.error("Error while closing transport {}", transport.getType(), e);
+            LOGGER.error("Error while closing transport {}", transport.type(), e);
         }
         if (ownedHandlerExecutor != null) {
             ownedHandlerExecutor.shutdown();
@@ -555,19 +635,19 @@ public class Conduit {
 
     // ===== Accessors =====
 
-    /** @return this instance id, the unicast address of this instance */
+    /** {@return this instance id, the unicast address of this instance} */
     public String instanceId() { return instanceId; }
 
-    /** @return the default channel */
+    /** {@return the default channel} */
     public String defaultChannel() { return defaultChannel; }
 
-    /** @return the transport */
+    /** {@return the transport} */
     public Transport transport() { return transport; }
 
-    /** @return the counters of this instance */
+    /** {@return the counters of this instance} */
     public ConduitMetrics metrics() { return metrics; }
 
-    /** @return whether {@link #start()} completed and {@link #shutdown()} was not called */
+    /** {@return whether {@link #start()} completed and {@link #shutdown()} was not called} */
     public boolean isStarted() { return started; }
 
     // ===== Reception =====
@@ -585,6 +665,10 @@ public class Conduit {
     }
 
     private void receive(String channel, byte[] data, boolean broadcast) {
+        if (data.length > maxEnvelopeBytes) {
+            refuse(null, data.length + " bytes on " + channel + ", over maxEnvelopeBytes (" + maxEnvelopeBytes + ")");
+            return;
+        }
         PacketEnvelope envelope;
         try {
             envelope = PacketEnvelope.decode(data);
@@ -629,7 +713,7 @@ public class Conduit {
             if (loggedUnknownTypes.size() < LOG_KEYS_CAP && loggedUnknownTypes.add(wire)) {
                 LOGGER.debug("Unknown packet type '{}' on {} (logged once)", wire, channel);
             }
-            answerUnhandled(envelope, "Unknown packet type: " + wire);
+            answerUnhandled(envelope, AckException.Reason.UNKNOWN_TYPE);
             return;
         }
 
@@ -645,11 +729,11 @@ public class Conduit {
                 LOGGER.warn("Cannot decode packet '{}' from {} (further failures from this sender muted for a minute)",
                         wire, envelope.senderId(), e);
             }
-            answerUnhandled(envelope, "Cannot decode packet: " + e.getMessage());
+            answerUnhandled(envelope, AckException.Reason.CANNOT_DECODE); // the cause stays in the local log
             return;
         }
         metrics.recordReceived(wire);
-        dispatch(envelope, packet, wire);
+        dispatch(envelope, packet, registration);
     }
 
     private boolean authenticate(PacketEnvelope envelope) {
@@ -686,34 +770,102 @@ public class Conduit {
         return true;
     }
 
-    private void dispatch(PacketEnvelope envelope, Packet packet, String wire) {
-        // Never null: without an ACK request, sendAck does nothing.
-        Consumer<AckResponse> ackCallback = ack -> sendAck(envelope, Objects.requireNonNull(ack, "ack"));
+    private void dispatch(PacketEnvelope envelope, Packet packet, Registration registration) {
+        String wire = registration.wireName();
+        EnvelopeReply reply = new EnvelopeReply(envelope, registration.replyType());
+        if (metrics.enterHandlerQueue() > maxPendingHandlers) {
+            metrics.leaveHandlerQueue();
+            reject(envelope, wire, maxPendingHandlers + " packets already wait for their handler (maxPendingHandlers)");
+            return;
+        }
         Runnable task = () -> {
-            CompletableFuture<Boolean> handled;
+            metrics.leaveHandlerQueue();
+            boolean found;
             try {
-                handled = handlerRegistry.dispatch(packet, ackCallback);
-            } catch (RuntimeException e) {
-                handled = CompletableFuture.failedFuture(e);
+                found = handlerRegistry.dispatch(packet, reply);
+            } catch (Throwable e) {
+                metrics.recordHandlerFailure(wire);
+                LOGGER.warn("Handler for packet '{}' failed", wire, e);
+                reply.answer(AckException.Reason.HANDLER_FAILED); // the cause stays in the local log
+                return;
             }
-            handled.whenComplete((found, error) -> {
-                if (error != null) {
-                    Throwable cause = unwrap(error);
-                    metrics.recordHandlerFailure(wire);
-                    LOGGER.warn("Handler for packet '{}' failed", wire, cause);
-                    sendAck(envelope, AckResponse.fail(String.valueOf(cause.getMessage())));
-                } else if (!found) {
-                    LOGGER.debug("No handler for packet '{}'", wire);
-                    answerUnhandled(envelope, "No handler registered");
-                }
-            });
+            if (!found) {
+                LOGGER.debug("No handler for packet '{}'", wire);
+                answerUnhandled(envelope, AckException.Reason.NO_HANDLER);
+            }
         };
         try {
             handlerExecutor.execute(task);
-        } catch (RejectedExecutionException e) {
-            metrics.recordHandlerFailure(wire);
-            LOGGER.warn("Handler executor refused packet '{}' from {}: dropped", wire, envelope.senderId(), e);
-            answerUnhandled(envelope, "Handler executor refused the packet");
+        } catch (RuntimeException e) {
+            // RejectedExecutionException, or whatever an executor throws instead of running the task
+            // (Bukkit's scheduler on Folia: UnsupportedOperationException)
+            metrics.leaveHandlerQueue();
+            reject(envelope, wire, "the handler executor refused it (" + e + ")");
+        }
+    }
+
+    /** Drops a packet this instance cannot take now: counted, logged at most once a minute per sender, NACKed. */
+    private void reject(PacketEnvelope envelope, String wire, String why) {
+        metrics.recordRejected(wire);
+        if (logAllowed(envelope.senderId())) {
+            LOGGER.warn("Rejected packet '{}' from {}: {} (further warnings for this sender muted for a minute)",
+                    wire, envelope.senderId(), why);
+        }
+        answerUnhandled(envelope, AckException.Reason.REJECTED);
+    }
+
+    /**
+     * The {@link Reply} given to a handler: answers the request once, and does nothing when the
+     * sender asked for no reply.
+     */
+    private final class EnvelopeReply implements Reply<Object> {
+
+        private final PacketEnvelope request;
+        private final Type replyType;
+        private final AtomicBoolean answered = new AtomicBoolean();
+
+        EnvelopeReply(PacketEnvelope request, Type replyType) {
+            this.request = request;
+            this.replyType = replyType;
+        }
+
+        @Override
+        public void ok(Object value) {
+            if (!request.requiresAck() || !claim()) {
+                return;
+            }
+            byte[] payload;
+            try {
+                payload = replyType == Void.class ? null : compressor.compress(serializer.serialize(value, replyType));
+            } catch (Exception e) {
+                metrics.recordHandlerFailure(request.wireName());
+                LOGGER.warn("Cannot serialize the reply to '{}' as {}", request.wireName(), replyType.getTypeName(), e);
+                sendAck(request, AckException.Reason.HANDLER_FAILED.code(), null, null);
+                return;
+            }
+            sendAck(request, PacketEnvelope.STATUS_OK, null, payload);
+        }
+
+        @Override
+        public void fail(String reason) {
+            if (request.requiresAck() && claim()) {
+                sendAck(request, AckException.Reason.REFUSED.code(), String.valueOf(reason), null);
+            }
+        }
+
+        void answer(AckException.Reason reason) {
+            if (request.requiresAck() && claim()) {
+                sendAck(request, reason.code(), null, null);
+            }
+        }
+
+        private boolean claim() {
+            if (answered.compareAndSet(false, true)) {
+                return true;
+            }
+            LOGGER.debug("Packet '{}' ({}) was already answered: further answers are ignored",
+                    request.wireName(), request.packetId());
+            return false;
         }
     }
 
@@ -727,9 +879,33 @@ public class Conduit {
             refuse(envelope, "ACK from " + envelope.senderId() + " for a request sent to " + pending.targetId);
             return;
         }
-        if (pendingAcks.remove(envelope.ackId(), pending)) {
-            pending.future.complete(envelope.ackResponseBody());
+        AckException.Reason reason = null;
+        if (envelope.ackStatus() != PacketEnvelope.STATUS_OK) {
+            reason = AckException.Reason.ofCode(envelope.ackStatus());
+            if (reason == null) {
+                refuse(envelope, "unknown ACK status " + envelope.ackStatus());
+                return;
+            }
         }
+        if (!pendingAcks.remove(envelope.ackId(), pending)) {
+            return;
+        }
+        if (reason != null) {
+            pending.future.completeExceptionally(new AckException(reason, pending.wire, envelope.senderId(),
+                    reason == AckException.Reason.REFUSED ? envelope.ackMessage() : null, null));
+            return;
+        }
+        Object value;
+        try {
+            value = pending.replyType == Void.class ? null
+                    : serializer.deserialize(compressor.decompress(envelope.payloadUnsafe()), pending.replyType);
+        } catch (Exception e) {
+            LOGGER.debug("Cannot decode the reply of {} to '{}'", envelope.senderId(), pending.wire, e);
+            pending.future.completeExceptionally(new AckException(AckException.Reason.INVALID_REPLY, pending.wire,
+                    envelope.senderId(), null, e));
+            return;
+        }
+        pending.future.complete(value);
     }
 
     /**
@@ -737,22 +913,30 @@ public class Conduit {
      * by the executor), but only when it was sent to this instance: on a broadcast, staying
      * silent lets the instance that does handle it answer, instead of losing the race to a NACK.
      */
-    private void answerUnhandled(PacketEnvelope envelope, String reason) {
-        if (envelope.target() != null) {
-            sendAck(envelope, AckResponse.fail(reason));
+    private void answerUnhandled(PacketEnvelope envelope, AckException.Reason reason) {
+        if (envelope.target() != null && envelope.requiresAck()) {
+            sendAck(envelope, reason.code(), null, null);
         }
     }
 
     /** Sends an ACK response if the envelope asked for one; never throws. */
-    private void sendAck(PacketEnvelope request, AckResponse response) {
+    private void sendAck(PacketEnvelope request, byte status, String message, byte[] payload) {
         if (!request.requiresAck()) {
             return;
         }
         try {
             PacketEnvelope ack = PacketEnvelope.ackResponse(UUID.randomUUID().toString(), clock.millis(), instanceId,
                     transport.channelPrefix(), request.replyChannel(), request.senderId(), request.packetId(),
-                    signer != null ? signer.keyId() : null, response);
-            transport.sendTo(request.replyChannel(), request.senderId(), ack.encode(signer))
+                    signer != null ? signer.keyId() : null, status, message, payload);
+            byte[] data = ack.encode(signer);
+            if (data.length > maxEnvelopeBytes && status != AckException.Reason.HANDLER_FAILED.code()) {
+                metrics.recordHandlerFailure(request.wireName());
+                LOGGER.warn("The answer to '{}' is {} bytes once encoded, over maxEnvelopeBytes ({}): answered {}",
+                        request.wireName(), data.length, maxEnvelopeBytes, AckException.Reason.HANDLER_FAILED);
+                sendAck(request, AckException.Reason.HANDLER_FAILED.code(), null, null);
+                return;
+            }
+            transport.sendTo(request.replyChannel(), request.senderId(), data)
                     .whenComplete((v, error) -> {
                         if (error != null) {
                             LOGGER.warn("Failed to send ACK for {} to {}", request.packetId(), request.senderId(), unwrap(error));
@@ -765,10 +949,13 @@ public class Conduit {
 
     private void refuse(PacketEnvelope envelope, String reason) {
         metrics.recordRefused(envelope != null ? envelope.wireName() : null);
-        String sender = envelope != null ? envelope.senderId() : "?";
-        if (logAllowed(sender)) {
+        if (envelope == null) {
+            if (logAllowed("?")) {
+                LOGGER.warn("Refused bytes: {} (further refusals of undecoded bytes muted for a minute)", reason);
+            }
+        } else if (logAllowed(envelope.senderId())) {
             LOGGER.warn("Refused envelope from {}: {} ({}; further refusals from this sender muted for a minute)",
-                    sender, reason, envelope);
+                    envelope.senderId(), reason, envelope);
         }
     }
 
@@ -790,11 +977,16 @@ public class Conduit {
 
     private byte[] wrapPacket(Packet packet, Registration registration, String targetId, String packetId,
                               String replyChannel) throws Exception {
-        byte[] payload = compressor.compress(serializer.serialize(packet));
+        byte[] payload = compressor.compress(serializer.serialize(packet, packet.getClass()));
         PacketEnvelope envelope = PacketEnvelope.packet(packetId, clock.millis(), instanceId,
                 transport.channelPrefix(), registration.channel(), targetId, registration.wireName(),
                 replyChannel, signer != null ? signer.keyId() : null, payload);
-        return envelope.encode(signer);
+        byte[] data = envelope.encode(signer);
+        if (data.length > maxEnvelopeBytes) {
+            throw new IllegalArgumentException("Packet '" + registration.wireName() + "' is " + data.length
+                    + " bytes once encoded, over maxEnvelopeBytes (" + maxEnvelopeBytes + ")");
+        }
+        return data;
     }
 
     private CompletableFuture<Void> subscribeChannel(String channel) {
@@ -846,7 +1038,7 @@ public class Conduit {
         CompletableFuture<Void> subscribed = CompletableFuture.completedFuture(null);
     }
 
-    private record PendingAck(CompletableFuture<AckResponse> future, String targetId) {}
+    private record PendingAck(CompletableFuture<Object> future, String targetId, String wire, Type replyType) {}
 
     // ===== Builder =====
 
@@ -855,14 +1047,14 @@ public class Conduit {
      *
      * @return a new builder
      */
-    public static ConduitBuilder builder() {
-        return new ConduitBuilder();
+    public static Builder builder() {
+        return new Builder();
     }
 
     /**
      * Builder of {@link Conduit}.
      */
-    public static class ConduitBuilder {
+    public static class Builder {
 
         private Transport transport;
         private Serializer serializer = new JsonSerializer();
@@ -877,8 +1069,10 @@ public class Conduit {
         private EnvelopeVerifier verifier;
         private Duration maxClockSkew = Duration.ofSeconds(30);
         private Clock clock = Clock.systemUTC();
+        private int maxEnvelopeBytes = DEFAULT_MAX_ENVELOPE_BYTES;
+        private int maxPendingHandlers = DEFAULT_MAX_PENDING_HANDLERS;
 
-        private ConduitBuilder() {
+        private Builder() {
         }
 
         /**
@@ -887,7 +1081,7 @@ public class Conduit {
          * @param transport the transport
          * @return this builder
          */
-        public ConduitBuilder transport(Transport transport) {
+        public Builder transport(Transport transport) {
             this.transport = transport;
             return this;
         }
@@ -898,7 +1092,7 @@ public class Conduit {
          * @param serializer the serializer
          * @return this builder
          */
-        public ConduitBuilder serializer(Serializer serializer) {
+        public Builder serializer(Serializer serializer) {
             this.serializer = serializer;
             return this;
         }
@@ -909,7 +1103,7 @@ public class Conduit {
          * @param compressor the compressor
          * @return this builder
          */
-        public ConduitBuilder compressor(Compressor compressor) {
+        public Builder compressor(Compressor compressor) {
             this.compressor = compressor;
             return this;
         }
@@ -921,7 +1115,7 @@ public class Conduit {
          * @param defaultChannel the default channel
          * @return this builder
          */
-        public ConduitBuilder defaultChannel(String defaultChannel) {
+        public Builder defaultChannel(String defaultChannel) {
             this.defaultChannel = defaultChannel;
             return this;
         }
@@ -932,7 +1126,7 @@ public class Conduit {
          * @param instanceId the instance id
          * @return this builder
          */
-        public ConduitBuilder instanceId(String instanceId) {
+        public Builder instanceId(String instanceId) {
             this.instanceId = instanceId;
             return this;
         }
@@ -944,7 +1138,7 @@ public class Conduit {
          * @param name the registry name
          * @return this builder
          */
-        public ConduitBuilder name(String name) {
+        public Builder name(String name) {
             this.name = name;
             return this;
         }
@@ -957,7 +1151,7 @@ public class Conduit {
          *
          * @return this builder
          */
-        public ConduitBuilder unregistered() {
+        public Builder unregistered() {
             this.unregistered = true;
             return this;
         }
@@ -968,16 +1162,18 @@ public class Conduit {
          *
          * @return this builder
          */
-        public ConduitBuilder requireWireNames() {
+        public Builder requireWireNames() {
             this.requireWireNames = true;
             return this;
         }
 
         /**
          * The executor every handler is called on. Decoding stays on the transport thread. Order of
-         * reception is kept when the executor runs tasks one at a time in submission order. A
-         * refused task drops the packet (logged, counted, NACKed if it was sent to this instance
-         * with an ACK request). This executor is never shut down by Conduit.
+         * reception is kept when the executor runs tasks one at a time in submission order. A task
+         * the executor refuses, by throwing any exception from {@code execute}, drops the packet
+         * (logged, counted in {@link ConduitMetrics#rejected()}, NACKed with
+         * {@link AckException.Reason#REJECTED} if it was sent to this instance with an ACK request).
+         * This executor is never shut down by Conduit.
          *
          * <p>Default: a single daemon thread owned by the instance and stopped by
          * {@link Conduit#shutdown()}: handlers run one at a time in order of reception, whatever
@@ -989,7 +1185,7 @@ public class Conduit {
          * @param handlerExecutor the executor
          * @return this builder
          */
-        public ConduitBuilder handlerExecutor(Executor handlerExecutor) {
+        public Builder handlerExecutor(Executor handlerExecutor) {
             this.handlerExecutor = Objects.requireNonNull(handlerExecutor, "handlerExecutor");
             return this;
         }
@@ -1000,7 +1196,7 @@ public class Conduit {
          * @param signer the signer
          * @return this builder
          */
-        public ConduitBuilder signer(EnvelopeSigner signer) {
+        public Builder signer(EnvelopeSigner signer) {
             this.signer = signer;
             return this;
         }
@@ -1013,7 +1209,7 @@ public class Conduit {
          * @param verifier the verifier
          * @return this builder
          */
-        public ConduitBuilder verifier(EnvelopeVerifier verifier) {
+        public Builder verifier(EnvelopeVerifier verifier) {
             this.verifier = verifier;
             return this;
         }
@@ -1026,8 +1222,53 @@ public class Conduit {
          * @param maxClockSkew the tolerance
          * @return this builder
          */
-        public ConduitBuilder maxClockSkew(Duration maxClockSkew) {
+        public Builder maxClockSkew(Duration maxClockSkew) {
             this.maxClockSkew = maxClockSkew;
+            return this;
+        }
+
+        /**
+         * The largest envelope, in bytes, this instance sends or reads: header, signature and
+         * (compressed) payload. Default: {@value Conduit#DEFAULT_MAX_ENVELOPE_BYTES} (1 MiB), the
+         * default limit of a NATS server.
+         *
+         * <p>Sending a larger packet fails the future with an {@link IllegalArgumentException} and
+         * sends nothing. A larger envelope received is refused before it is decoded (dropped,
+         * counted in {@link ConduitMetrics#refused()}). A reply or refusal that would be larger is
+         * replaced by a {@link AckException.Reason#HANDLER_FAILED HANDLER_FAILED} answer. Give every
+         * instance of a bus the same limit.</p>
+         *
+         * @param maxEnvelopeBytes the limit, in bytes; {@link Integer#MAX_VALUE} for none
+         * @return this builder
+         * @throws IllegalArgumentException if the limit is not positive
+         */
+        public Builder maxEnvelopeBytes(int maxEnvelopeBytes) {
+            if (maxEnvelopeBytes <= 0) {
+                throw new IllegalArgumentException("maxEnvelopeBytes must be positive: " + maxEnvelopeBytes);
+            }
+            this.maxEnvelopeBytes = maxEnvelopeBytes;
+            return this;
+        }
+
+        /**
+         * How many received packets may wait for their handler to start, on any
+         * {@linkplain #handlerExecutor(Executor) handler executor}. Default:
+         * {@value Conduit#DEFAULT_MAX_PENDING_HANDLERS}.
+         *
+         * <p>Beyond, a packet is rejected instead of queued: dropped, counted in
+         * {@link ConduitMetrics#rejected()}, logged at most once a minute per sender, and answered
+         * with {@link AckException.Reason#REJECTED REJECTED} if it was sent to this instance with an
+         * ACK request. {@link ConduitMetrics#pendingHandlers()} gives the current number.</p>
+         *
+         * @param maxPendingHandlers the limit; {@link Integer#MAX_VALUE} for none
+         * @return this builder
+         * @throws IllegalArgumentException if the limit is not positive
+         */
+        public Builder maxPendingHandlers(int maxPendingHandlers) {
+            if (maxPendingHandlers <= 0) {
+                throw new IllegalArgumentException("maxPendingHandlers must be positive: " + maxPendingHandlers);
+            }
+            this.maxPendingHandlers = maxPendingHandlers;
             return this;
         }
 
@@ -1037,7 +1278,7 @@ public class Conduit {
          * @param clock the clock
          * @return this builder
          */
-        public ConduitBuilder clock(Clock clock) {
+        public Builder clock(Clock clock) {
             this.clock = clock;
             return this;
         }

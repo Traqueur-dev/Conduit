@@ -116,6 +116,8 @@ public class RabbitMQTransport implements Transport {
     }
 
     /**
+     * Starts building a transport.
+     *
      * @return a builder
      */
     public static Builder builder() {
@@ -215,7 +217,7 @@ public class RabbitMQTransport implements Transport {
     }
 
     @Override
-    public String getType() {
+    public String type() {
         return "rabbitmq";
     }
 
@@ -480,6 +482,8 @@ public class RabbitMQTransport implements Transport {
         }
 
         /**
+         * Lets the transport open and own its connection, from a configuration.
+         *
          * @param config settings of a connection the transport opens and owns
          * @return this builder
          */
@@ -489,6 +493,8 @@ public class RabbitMQTransport implements Transport {
         }
 
         /**
+         * Lets the transport open and own its connection, from a connection factory.
+         *
          * @param factory factory of a connection the transport opens and owns
          * @return this builder
          */
@@ -498,6 +504,8 @@ public class RabbitMQTransport implements Transport {
         }
 
         /**
+         * Uses a connection the application already opened.
+         *
          * @param connection a connection the application owns; never closed by the transport
          * @return this builder
          */
@@ -519,6 +527,8 @@ public class RabbitMQTransport implements Transport {
         }
 
         /**
+         * Builds the transport.
+         *
          * @return the transport
          * @throws IllegalStateException unless exactly one of config, connectionFactory or connection was given
          */

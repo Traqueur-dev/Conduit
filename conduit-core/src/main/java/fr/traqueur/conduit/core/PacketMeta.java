@@ -30,7 +30,7 @@ public @interface PacketMeta {
      * The name of this type on the wire. It is what a receiver uses to find the class, so it must
      * be unique across everything that shares the bus and stable across renames. Empty: the class
      * simple name (refused when the Conduit is built with
-     * {@link Conduit.ConduitBuilder#requireWireNames()}).
+     * {@link Conduit.Builder#requireWireNames()}).
      *
      * @return the wire name
      */

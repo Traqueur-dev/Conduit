@@ -41,6 +41,8 @@ public record RedisConfig(
     }
 
     /**
+     * Creates the configuration of a server without authentication nor TLS.
+     *
      * @param host the host
      * @param port the port
      * @return a configuration without authentication nor TLS
@@ -50,6 +52,8 @@ public record RedisConfig(
     }
 
     /**
+     * Starts building a configuration.
+     *
      * @param host the host
      * @param port the port
      * @return a builder starting from no authentication, database 0, no TLS
@@ -85,6 +89,8 @@ public record RedisConfig(
         }
 
         /**
+         * Authenticates with an ACL user.
+         *
          * @param username ACL user name
          * @param password its password
          * @return this builder
@@ -96,6 +102,8 @@ public record RedisConfig(
         }
 
         /**
+         * Authenticates as the {@code default} user.
+         *
          * @param password password of the {@code default} user
          * @return this builder
          */
@@ -105,6 +113,8 @@ public record RedisConfig(
         }
 
         /**
+         * Selects the database.
+         *
          * @param database database number
          * @return this builder
          */
@@ -136,6 +146,8 @@ public record RedisConfig(
         }
 
         /**
+         * Sets the command timeout.
+         *
          * @param timeout command timeout
          * @return this builder
          */
@@ -145,6 +157,8 @@ public record RedisConfig(
         }
 
         /**
+         * Builds the configuration.
+         *
          * @return the configuration
          */
         public RedisConfig build() {

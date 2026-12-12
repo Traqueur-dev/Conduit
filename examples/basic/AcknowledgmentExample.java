@@ -1,95 +1,68 @@
 package examples.basic;
 
-import fr.traqueur.conduit.core.AckResponse;
+import examples.support.Brokers;
+import examples.support.Check;
+import fr.traqueur.conduit.core.AckException;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
-import fr.traqueur.conduit.redis.RedisConfig;
 import fr.traqueur.conduit.redis.RedisTransport;
 
-import java.util.concurrent.CompletableFuture;
+import java.time.Duration;
+import java.util.concurrent.CompletionException;
 
 /**
- * Acknowledgment example.
- * Shows how to request and handle acknowledgments for reliable messaging.
+ * Typed replies: the sender of an AcknowledgeablePacket&lt;R&gt; gets back an R, or the reason
+ * the receiver refused.
  */
 public class AcknowledgmentExample {
 
-    // Packet that requires acknowledgment
-    public record TaskPacket(String taskId, String taskType) implements AcknowledgeablePacket {}
+    // The reply to a TaskPacket is a String
+    public record TaskPacket(String taskId, String taskType) implements AcknowledgeablePacket<String> {}
 
     public static void main(String[] args) throws Exception {
-        // Setup sender and receiver
         Conduit sender = setupConduit("sender");
         Conduit worker = setupConduit("worker");
+        try {
+            sender.registerPacket(TaskPacket.class);
+            worker.registerPacket(TaskPacket.class);
 
-        // Register packet type
-        sender.registerPacket(TaskPacket.class);
-        worker.registerPacket(TaskPacket.class);
+            worker.registerHandler(TaskPacket.class, (packet, reply) -> {
+                System.out.println("Worker processing " + packet.taskId());
+                if (packet.taskType().isBlank()) {
+                    // The sender sees this reason: never put an internal error message in it
+                    reply.fail("task type missing");
+                    return;
+                }
+                reply.ok("Task " + packet.taskId() + " (" + packet.taskType() + ") done");
+            });
 
-        // Register handler on worker that processes task and sends ACK
-        worker.registerHandler(TaskPacket.class, (packet, ackCallback) -> {
-            System.out.println("Worker processing task: " + packet.taskId());
+            sender.start();
+            worker.start();
 
+            // A reply...
+            String result = sender.sendWithAck(new TaskPacket("task-123", "data-processing"), Duration.ofSeconds(10)).join();
+            System.out.println("Reply: " + result);
+            Check.that(result.equals("Task task-123 (data-processing) done"), "the worker's reply, got " + result);
+
+            // ...or a refusal, as an AckException with its reason
             try {
-                // Simulate task processing
-                Thread.sleep(1000);
-                String taskResult = processTask(packet);
-
-                // Send success acknowledgment
-                if (ackCallback != null) {
-                    AckResponse ack = AckResponse.ok(taskResult);
-                    ackCallback.accept(ack);
-                }
-
-            } catch (Exception e) {
-                // Send failure acknowledgment
-                if (ackCallback != null) {
-                    AckResponse ack = AckResponse.fail(e.getMessage());
-                    ackCallback.accept(ack);
-                }
+                sender.sendWithAck(new TaskPacket("task-124", ""), Duration.ofSeconds(10)).join();
+                throw new IllegalStateException("Expected the worker to refuse task-124");
+            } catch (CompletionException e) {
+                AckException refusal = (AckException) e.getCause();
+                System.out.println(refusal.getMessage());
+                Check.that(refusal.reason() == AckException.Reason.REFUSED, "REFUSED, got " + refusal.reason());
+                Check.that("task type missing".equals(refusal.refusal()), "the worker's reason, got " + refusal.refusal());
             }
-            return null;
-        });
-
-        // Start both instances
-        sender.start();
-        worker.start();
-
-        Thread.sleep(2000);
-
-        // Send task with acknowledgment request
-        System.out.println("Sending task and waiting for acknowledgment...");
-        TaskPacket task = new TaskPacket("task-123", "data-processing");
-
-        CompletableFuture<AckResponse> ackFuture = task.sendWithAck(10000); // 10 second timeout
-
-        // Wait for acknowledgment
-        AckResponse ack = ackFuture.get();
-
-        if (ack.success()) {
-            System.out.println("Task completed successfully: " + ack.message());
-        } else {
-            System.err.println("Task failed: " + ack.message());
+        } finally {
+            sender.shutdown();
+            worker.shutdown();
         }
-
-        // Cleanup
-        sender.shutdown();
-        worker.shutdown();
-    }
-
-    private static String processTask(TaskPacket task) throws InterruptedException {
-        // Simulate task processing
-        System.out.println("Processing " + task.taskType() + " task...");
-        Thread.sleep(500);
-        return "Task " + task.taskId() + " completed successfully";
     }
 
     private static Conduit setupConduit(String instanceId) {
-        RedisConfig config = RedisConfig.localhost();
-        RedisTransport transport = new RedisTransport(config);
-
         return Conduit.builder()
-                .transport(transport)
+                .transport(new RedisTransport(Brokers.redis()))
                 .instanceId(instanceId)
                 .build();
     }

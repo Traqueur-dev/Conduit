@@ -1,6 +1,6 @@
 package fr.traqueur.conduit.memory;
 
-import fr.traqueur.conduit.core.PacketEnvelope;
+import fr.traqueur.conduit.internal.PacketEnvelope;
 import fr.traqueur.conduit.transport.Transport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -70,6 +70,8 @@ public final class InMemoryBus implements AutoCloseable {
     }
 
     /**
+     * Creates a transport connected to this bus.
+     *
      * @return a new transport on this bus, without channel prefix
      */
     public InMemoryTransport transport() {
@@ -77,6 +79,8 @@ public final class InMemoryBus implements AutoCloseable {
     }
 
     /**
+     * Creates a transport connected to this bus, with a channel prefix.
+     *
      * @param channelPrefix prefix applied to every channel, as {@code RedisTransport} does
      * @return a new transport on this bus
      */

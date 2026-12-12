@@ -78,7 +78,7 @@ public final class InMemoryTransport implements Transport {
     }
 
     @Override
-    public String getType() {
+    public String type() {
         return "memory";
     }
 

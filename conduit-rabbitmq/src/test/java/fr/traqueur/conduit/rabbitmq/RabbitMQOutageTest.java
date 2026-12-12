@@ -20,7 +20,7 @@ import static org.awaitility.Awaitility.await;
 class RabbitMQOutageTest {
 
     @Container
-    static RabbitMQContainer rabbitmq = new RabbitMQContainer(DockerImageName.parse("rabbitmq:3.12-alpine"));
+    static RabbitMQContainer rabbitmq = new RabbitMQContainer(DockerImageName.parse("rabbitmq:4.4-alpine"));
 
     @Test
     @DisplayName("close() during an outage stops the recovery: the connection never comes back")

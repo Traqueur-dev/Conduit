@@ -1,30 +1,32 @@
 package examples.basic;
 
+import examples.support.Brokers;
+import examples.support.Check;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.core.PacketMeta;
 import fr.traqueur.conduit.packet.Packet;
-import fr.traqueur.conduit.redis.RedisConfig;
 import fr.traqueur.conduit.redis.RedisTransport;
 
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 
 /**
- * Custom channel example.
- * Shows how to use @PacketMeta to route different packet types to different channels.
+ * Channels: @PacketMeta(channel = ...) sends a type on its own channel. An instance subscribes to
+ * the channel of every type it registered, and to its default channel.
  */
 public class CustomChannelExample {
 
-    // Default channel packets
+    // On the default channel
     public record SystemPacket(String systemEvent) implements Packet {}
 
-    // Custom channel for player events
     @PacketMeta(channel = "player-events")
     public record PlayerJoinPacket(UUID playerId, String playerName) implements Packet {}
 
     @PacketMeta(channel = "player-events")
-    public record PlayerLeavePacket(UUID playerId) implements Packet {}
+    public record PlayerLeavePacket(UUID playerId, String playerName) implements Packet {}
 
-    // Custom channel for game events
     @PacketMeta(channel = "game-events")
     public record GameStartPacket(String gameId, int playerCount) implements Packet {}
 
@@ -32,68 +34,49 @@ public class CustomChannelExample {
     public record GameEndPacket(String gameId, String winner) implements Packet {}
 
     public static void main(String[] args) throws Exception {
-        // Setup two instances
         Conduit server1 = setupConduit("server-1");
         Conduit server2 = setupConduit("server-2");
+        try {
+            registerPackets(server1);
+            registerPackets(server2);
 
-        // Register all packet types on both instances
-        registerPackets(server1);
-        registerPackets(server2);
+            List<String> log = new CopyOnWriteArrayList<>();
+            CountDownLatch received = new CountDownLatch(6);
+            server2.registerHandler(SystemPacket.class, packet -> record(log, received, "[SYSTEM] " + packet.systemEvent()));
+            server2.registerHandler(PlayerJoinPacket.class, packet -> record(log, received, "[PLAYER] " + packet.playerName() + " joined"));
+            server2.registerHandler(PlayerLeavePacket.class, packet -> record(log, received, "[PLAYER] " + packet.playerName() + " left"));
+            server2.registerHandler(GameStartPacket.class, packet -> record(log, received,
+                    "[GAME] " + packet.gameId() + " started with " + packet.playerCount() + " players"));
+            server2.registerHandler(GameEndPacket.class, packet -> record(log, received,
+                    "[GAME] " + packet.gameId() + " won by " + packet.winner()));
 
-        // Register handlers on server2
-        server2.registerHandler(SystemPacket.class, (packet, ackCallback) -> {
-            System.out.println("[SYSTEM] " + packet.systemEvent());
-            return null;
-        });
-        server2.registerHandler(PlayerJoinPacket.class, (packet, ackCallback) -> {
-            System.out.println("[PLAYER] " + packet.playerName() + " joined");
-            return null;
-        });
-        server2.registerHandler(PlayerLeavePacket.class, (packet, ackCallback) -> {
-            System.out.println("[PLAYER] Player " + packet.playerId() + " left");
-            return null;
-        });
-        server2.registerHandler(GameStartPacket.class, (packet, ackCallback) -> {
-            System.out.println("[GAME] Game " + packet.gameId() + " started with " + packet.playerCount() + " players");
-            return null;
-        });
-        server2.registerHandler(GameEndPacket.class, (packet, ackCallback) -> {
-            System.out.println("[GAME] Game " + packet.gameId() + " ended. Winner: " + packet.winner());
-            return null;
-        });
+            server1.start();
+            server2.start();
 
-        // Start both instances
-        server1.start();
-        server2.start();
+            server1.send(new SystemPacket("Server initialized")).join();
+            server1.send(new PlayerJoinPacket(UUID.randomUUID(), "Alice")).join();
+            server1.send(new PlayerJoinPacket(UUID.randomUUID(), "Bob")).join();
+            server1.send(new GameStartPacket("game-123", 2)).join();
+            server1.send(new GameEndPacket("game-123", "Alice")).join();
+            server1.send(new PlayerLeavePacket(UUID.randomUUID(), "Bob")).join();
 
-        Thread.sleep(2000);
+            Check.await(received, "six packets on three channels");
+            // Sent one after the other on one channel, they were handled in that order
+            Check.that(log.indexOf("[PLAYER] Alice joined") < log.indexOf("[PLAYER] Bob joined")
+                            && log.indexOf("[PLAYER] Bob joined") < log.indexOf("[PLAYER] Bob left"),
+                    "player-events in the order sent, got " + log);
+            Check.that(log.indexOf("[GAME] game-123 started with 2 players") < log.indexOf("[GAME] game-123 won by Alice"),
+                    "game-events in the order sent, got " + log);
+        } finally {
+            server1.shutdown();
+            server2.shutdown();
+        }
+    }
 
-        // Send packets on different channels
-        System.out.println("Sending packets on different channels...\n");
-
-        // System events (default channel)
-        new SystemPacket("Server initialized").send();
-        Thread.sleep(500);
-
-        // Player events (player-events channel)
-        new PlayerJoinPacket(UUID.randomUUID(), "Alice").send();
-        Thread.sleep(500);
-        new PlayerJoinPacket(UUID.randomUUID(), "Bob").send();
-        Thread.sleep(500);
-
-        // Game events (game-events channel)
-        new GameStartPacket("game-123", 2).send();
-        Thread.sleep(2000);
-        new GameEndPacket("game-123", "Alice").send();
-        Thread.sleep(500);
-
-        // Player leaves
-        new PlayerLeavePacket(UUID.randomUUID()).send();
-        Thread.sleep(1000);
-
-        // Cleanup
-        server1.shutdown();
-        server2.shutdown();
+    private static void record(List<String> log, CountDownLatch received, String line) {
+        System.out.println(line);
+        log.add(line);
+        received.countDown();
     }
 
     private static void registerPackets(Conduit conduit) {
@@ -105,11 +88,8 @@ public class CustomChannelExample {
     }
 
     private static Conduit setupConduit(String instanceId) {
-        RedisConfig config = RedisConfig.localhost();
-        RedisTransport transport = new RedisTransport(config);
-
         return Conduit.builder()
-                .transport(transport)
+                .transport(new RedisTransport(Brokers.redis()))
                 .instanceId(instanceId)
                 .build();
     }
