@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 4.0.0 — Typed replies
+
+A major version: an acknowledgeable packet declares the type of its reply, and the sender gets
+that value, or an `AckException` that says why there is none. The wire format changes (envelope
+version 3): 3.x and 4.0 instances cannot share a bus, so every instance of a bus is upgraded at
+once. The artifacts move to Maven Central, under the groupId `dev.traqueur.conduit`. Upgrading
+from 3.x: [MIGRATING.md](MIGRATING.md).
 
 ### Breaking changes
 
