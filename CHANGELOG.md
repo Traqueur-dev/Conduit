@@ -99,12 +99,12 @@
 - `JsonSerializer.registerTypeAdapterFactory`, for generic types and class hierarchies.
   `registerTypeAdapter` and `registerTypeAdapterFactory` can be called from any thread while the
   conduit runs, and an adapter registered this way replaces the built-in one for its type.
-- [docs/SERIALIZATION.md](docs/SERIALIZATION.md): supported types, custom adapters,
+- [docs/serialization.md](docs/serialization.md): supported types, custom adapters,
   polymorphism, evolving a packet across versions, and another serializer (Jackson).
 - **`conduit-transport-tck`**: the suite every transport passes, published to check another
-  transport. Extend `TransportTck` and implement `newTransport(channelPrefix)`: JUnit runs 47
+  transport. Extend `TransportTck` and implement `newTransport(channelPrefix)`: JUnit runs 48
   tests. It is in the BOM, and replaces the unpublished test jar of `conduit-core`. See
-  [docs/TRANSPORTS.md](docs/TRANSPORTS.md).
+  [docs/custom-transport.md](docs/custom-transport.md).
 - Limits against floods and oversized messages: `Builder.maxEnvelopeBytes(int)` (1 MiB by
   default) and `Builder.maxPendingHandlers(int)` (10,000 by default, whatever the handler
   executor), with `ConduitMetrics.rejected()` and the gauge `ConduitMetrics.pendingHandlers()`.
@@ -132,18 +132,29 @@
   no longer wait with fixed sleeps. `MultiTransportExample` sent its RabbitMQ packet through the
   default instance, which was on Redis: it now sends through each named instance.
 - `QUICKSTART.md`, `DOCUMENTATION_INDEX.md` and the guide in `examples/README.md` are merged into
-  [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md). The quick start claimed that an instance
+  [docs/getting-started.md](docs/getting-started.md). The quick start claimed that an instance
   prints the packets it broadcasts itself: it never receives them; the guide runs two instances.
-- [docs/GUARANTEES.md](docs/GUARANTEES.md): delivery, order, replies, broker outages and threads,
+- [docs/guarantees.md](docs/guarantees.md): delivery, order, replies, broker outages and threads,
   each statement a test run on Redis, RabbitMQ and NATS by every build (`guarantees-test`). The
   README no longer promises "reliable delivery": delivery is at most once.
-- [docs/MINECRAFT.md](docs/MINECRAFT.md): a Paper/Folia plugin and a Velocity plugin, built as
+- [docs/minecraft.md](docs/minecraft.md): a Paper/Folia plugin and a Velocity plugin, built as
   written and run on Paper 1.21.11 and 26.3, Folia 1.21.11 and 26.3, Velocity 3.5.1 and 4.3.1:
   shading and relocation, handlers on the server thread, replies back on it, shutdown.
-- [docs/TLS.md](docs/TLS.md): TLS on Redis, RabbitMQ and NATS, with a CA the JVM trusts or a
+- [docs/tls.md](docs/tls.md): TLS on Redis, RabbitMQ and NATS, with a CA the JVM trusts or a
   private one, run against brokers that only accept TLS (`TlsTest`). It names the two RabbitMQ
   settings that skip a check: no `enableHostnameVerification()`, and `useSslProtocol()` without
   an `SSLContext`, which trusts every certificate.
+- **The README is short and the reference moves to `docs/`**, one page per topic: packets,
+  replies, instances and handlers, brokers, limits and metrics, signed envelopes, testing, Java
+  modules, with an index in [docs/README.md](docs/README.md). The pages of `docs/` are renamed in
+  lower case (`docs/GUARANTEES.md` is now `docs/guarantees.md`, `docs/TRANSPORTS.md` is
+  `docs/custom-transport.md`...). Every snippet of the README and of the new pages runs in
+  `UsageTest`; the README no longer gives advice it does not test (the "Performance
+  considerations" and "Best practices" sections), and its requirements name the versions the
+  build runs on: Redis 7 and NATS Server 2.15, instead of "Redis 6+" and "NATS 2.2+".
+- [MIGRATING.md](MIGRATING.md): upgrading from 3.x, with the 3.x code next to the 4.0 code. The
+  4.0 code runs in `MigratingTest`; the 3.x code was run on 3.0.0, and so was a 3.0.0 instance
+  next to a 4.0.0 one, to describe what a mixed bus does.
 
 ### Fixed
 
@@ -270,7 +281,7 @@ instance cannot read each other's envelopes).
   badly signed, outside the clock skew, a replay, built for another channel, prefix or target, or
   refused by the policy. A refused envelope is counted, gets no NACK, and is logged at most once
   per sender per minute. ACK responses are signed and verified too. See
-  [docs/ENVELOPE.md](docs/ENVELOPE.md).
+  [docs/envelope.md](docs/envelope.md).
 - **Metrics.** `conduit.metrics()`: `sent`, `received`, `sendFailures`, `handlerFailures`,
   `refused`, `ackTimeouts`, `unknownType`, plus `byWire()` per registered wire name. They are
   `LongAdder`s, read without locking, and pull in no dependency.

@@ -43,7 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
- * Every snippet of docs/TLS.md, run against real brokers that only speak TLS. Their certificate
+ * Every snippet of docs/tls.md, run against real brokers that only speak TLS. Their certificate
  * (src/test/resources/tls) is signed by a private CA and valid for {@code localhost} only. The
  * test JVM trusts that CA through {@code -Djavax.net.ssl.trustStore} (see build.gradle.kts).
  */
@@ -115,9 +115,9 @@ class TlsTest {
         clients.forEach(RedisClient::shutdown);
     }
 
-    // ===== The snippets of docs/TLS.md =====
+    // ===== The snippets of docs/tls.md =====
 
-    /** docs/TLS.md: an SSLContext that trusts one CA, read from a PEM file. */
+    /** docs/tls.md: an SSLContext that trusts one CA, read from a PEM file. */
     static SSLContext trusting(Path caPem) throws Exception {
         KeyStore trusted = KeyStore.getInstance(KeyStore.getDefaultType());
         trusted.load(null, null);

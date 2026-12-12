@@ -150,3 +150,18 @@ public final class JacksonSerializer implements Serializer {
 
 `serialize` may receive `null`: the value of a `reply.ok(null)`. An exception thrown by
 `deserialize` makes the packet undecodable, as described above.
+
+## Compression
+
+Gzip compresses every payload:
+
+```java
+Conduit conduit = Conduit.builder()
+    .transport(transport)
+    .compressor(new GzipCompressor())
+    .build();
+```
+
+Every instance of a bus must use the same serializer and compressor: an instance without the
+compressor cannot decode what a compressing one sends. This section runs in
+[`UsageTest`](../guarantees-test/src/test/java/fr/traqueur/conduit/guarantees/UsageTest.java).

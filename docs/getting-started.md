@@ -150,7 +150,7 @@ its own process, and the code is the same.
   prefix, the default channel, the serializer and the compressor. A packet that cannot be decoded
   is refused: it is logged and counted in `metrics().refused()`.
 - **It is over `maxEnvelopeBytes`** (1 MiB by default). The sender's future fails with the
-  encoded size; see [Limits](../README.md#limits).
+  encoded size; see [Limits](limits-and-metrics.md).
 - **The handler throws.** The exception is logged and counted in `metrics().handlerFailures()`.
 
 `conduit.metrics()` counts what each instance sent, received, refused and rejected, by packet

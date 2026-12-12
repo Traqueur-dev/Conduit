@@ -1,6 +1,7 @@
-// What docs/GUARANTEES.md states, run against real Redis, RabbitMQ and NATS brokers: delivery,
-// order, failures, threads, broker restarts and freezes. And what docs/TLS.md states, against
-// brokers that only accept TLS. Not published.
+// The documentation, run against real Redis, RabbitMQ and NATS brokers: what docs/guarantees.md
+// states (delivery, order, failures, threads, broker restarts and freezes), docs/tls.md against
+// brokers that only accept TLS, the snippets of README.md and of the topic pages of docs/
+// (UsageTest), and the 4.0 code of MIGRATING.md. Not published.
 plugins {
     java
 }
