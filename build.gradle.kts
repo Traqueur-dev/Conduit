@@ -30,7 +30,8 @@ allprojects {
     }
 }
 
-// jpms-test is not published: it only checks the modules from an application that uses them.
+// jpms-test and guarantees-test are not published: they check the modules from an application that
+// uses them, and what docs/GUARANTEES.md states.
 configure(subprojects.filter { it.name in publishedModules }) {
     apply(plugin = "com.vanniktech.maven.publish")
 

@@ -13,7 +13,9 @@ https://github.com/user-attachments/assets/cc4a9b60-3f68-450d-a652-8db21d36e49f
 - **Flexible Messaging Patterns**:
   - Broadcast (pub/sub to all instances)
   - Unicast (direct messaging to specific instance)
-  - Acknowledgment support for reliable delivery
+  - Requests with a typed reply (`sendWithAck`), or the reason there is none
+- **Clear guarantees**: at-most-once delivery, in order per sender and channel, failures the sender
+  can see; each one tested on real brokers ([docs/GUARANTEES.md](docs/GUARANTEES.md))
 - **Type-Safe Packets**: Record-based packet definitions with compile-time safety
 - **Custom Channels**: Route different packet types to different channels
 - **Pluggable Serialization**: JSON out of the box (records, `java.time`, `Optional`), custom adapters or your own serializer
