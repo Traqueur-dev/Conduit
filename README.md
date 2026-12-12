@@ -28,6 +28,7 @@ https://github.com/user-attachments/assets/cc4a9b60-3f68-450d-a652-8db21d36e49f
 Two instances talking in a few minutes, the examples, and what to check when a packet does not
 arrive: [Getting started](docs/GETTING_STARTED.md).
 On a Minecraft network (Paper, Folia, Velocity): [docs/MINECRAFT.md](docs/MINECRAFT.md).
+TLS on each transport, and the settings that quietly disable its checks: [docs/TLS.md](docs/TLS.md).
 
 ### Installation
 
@@ -289,7 +290,7 @@ RedisConfig config = RedisConfig.localhost();
 // Custom host/port
 RedisConfig config = RedisConfig.of("redis.example.com", 6379);
 
-// Full configuration: ACL user, database, TLS, command timeout
+// Full configuration: ACL user, database, TLS (docs/TLS.md), command timeout
 RedisConfig config = RedisConfig.builder("redis.example.com", 6380)
     .credentials("lobby", "password")
     .database(0)
@@ -329,7 +330,7 @@ RabbitMQConfig config = new RabbitMQConfig("host", 5672, "user", "pass", "/");
 
 RabbitMQTransport transport = new RabbitMQTransport(config);
 
-// Or from a ConnectionFactory (TLS, timeouts, credentials provider...)
+// Or from a ConnectionFactory (TLS: docs/TLS.md, timeouts, credentials provider...)
 RabbitMQTransport transport = new RabbitMQTransport(connectionFactory);
 
 // Or on the application's own connection, which the transport never closes,
@@ -359,7 +360,7 @@ NatsConfig config = NatsConfig.of("nats.example.com", 4222, "lobby", "pass")
 
 NatsTransport transport = new NatsTransport(config);
 
-// Or from jnats Options (TLS, NKeys, credentials file, cluster...)
+// Or from jnats Options (TLS: docs/TLS.md, NKeys, credentials file, cluster...)
 NatsTransport transport = new NatsTransport(options);
 
 // Or on the application's own connection, which the transport never closes,

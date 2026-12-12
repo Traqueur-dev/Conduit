@@ -1,5 +1,6 @@
 // What docs/GUARANTEES.md states, run against real Redis, RabbitMQ and NATS brokers: delivery,
-// order, failures, threads, broker restarts and freezes. Not published.
+// order, failures, threads, broker restarts and freezes. And what docs/TLS.md states, against
+// brokers that only accept TLS. Not published.
 plugins {
     java
 }
@@ -24,6 +25,10 @@ tasks.test {
     useJUnitPlatform()
     // -Pguarantees.long=true also runs the slow measurements (a broker frozen for 75 s)
     systemProperty("guarantees.long", providers.gradleProperty("guarantees.long").getOrElse("false"))
+    // TlsTest: the JVM trusts the test CA, as an application would with -Djavax.net.ssl.trustStore
+    systemProperty("javax.net.ssl.trustStore", file("src/test/resources/tls/truststore.p12").absolutePath)
+    systemProperty("javax.net.ssl.trustStorePassword", "changeit")
+    systemProperty("javax.net.ssl.trustStoreType", "PKCS12")
     testLogging {
         events("passed", "skipped", "failed", "standardOut")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
