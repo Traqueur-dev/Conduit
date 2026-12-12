@@ -35,7 +35,9 @@ A message is a record. It goes to every instance or to one, and a request gets a
 an exception that says why there is none. Switching from Redis to RabbitMQ or NATS changes one
 line: the transport.
 
-https://github.com/user-attachments/assets/cc4a9b60-3f68-450d-a652-8db21d36e49f
+[![A 28-second demo: a broadcast, a typed reply, a refusal, and the same code on Redis, RabbitMQ and NATS](docs/media/conduit.jpg)](https://github.com/Traqueur-dev/Conduit/raw/main/docs/media/conduit.mp4)
+
+[Watch the 28-second demo](https://github.com/Traqueur-dev/Conduit/raw/main/docs/media/conduit.mp4)
 
 ## Installation
 
