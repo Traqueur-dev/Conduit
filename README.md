@@ -11,6 +11,12 @@
 public record Balance(String player) implements TargetableAcknowledgeablePacket<Long> {}
 
 // On the bank
+Conduit bank = Conduit.builder()
+        .transport(new RedisTransport(RedisConfig.localhost()))
+        .instanceId("bank")
+        .build();
+Map<String, Long> balances = Map.of("Steve", 120L);
+bank.registerPacket(Balance.class);
 bank.registerHandler(Balance.class, (request, reply) -> {
     Long balance = balances.get(request.player());
     if (balance == null) {
@@ -19,8 +25,15 @@ bank.registerHandler(Balance.class, (request, reply) -> {
         reply.ok(balance);
     }
 });
+bank.start();
 
 // On a lobby
+Conduit lobby = Conduit.builder()
+        .transport(new RedisTransport(RedisConfig.localhost()))
+        .instanceId("lobby-1")
+        .build();
+lobby.registerPacket(Balance.class);
+lobby.start();
 lobby.sendWithAck(new Balance("Steve"), "bank", Duration.ofSeconds(2))
         .thenAccept(balance -> System.out.println("Steve has " + balance));
 ```
