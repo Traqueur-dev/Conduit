@@ -433,8 +433,9 @@ single thread owned by the instance and stopped by `shutdown()`: handlers run on
 order of reception, with every transport, and a handler may block (even on
 `sendWithAck(...).join()`) without stalling reception. Pass the server's main-thread executor to
 touch the game from handlers. `Runnable::run` runs handlers on the transport thread: fastest, but
-a blocking handler then stalls all reception. A refused task drops the packet: it is logged,
-counted in `rejected()`, and NACKed if it was sent to this instance with an ACK request.
+a blocking handler then stalls all reception. A task the executor refuses (`execute` throws,
+whatever the exception) drops the packet: it is logged, counted in `rejected()`, and NACKed with
+`REJECTED` if it was sent to this instance with an ACK request.
 
 ### Limits
 

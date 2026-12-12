@@ -894,6 +894,24 @@ public abstract class TransportTck {
         await().atMost(10, TimeUnit.SECONDS).until(() -> later.get() == 1);
     }
 
+    @Test
+    @DisplayName("An executor that throws something else than RejectedExecutionException also rejects")
+    void throwingExecutorRejects() throws Exception {
+        // As Bukkit's scheduler does on Folia
+        Conduit receiver = started(builder("throwing-executor").handlerExecutor(task -> {
+            throw new UnsupportedOperationException();
+        }));
+        AtomicInteger calls = new AtomicInteger();
+        receiver.registerHandler(DataSyncPacket.class, (packet, reply) -> { calls.incrementAndGet(); });
+
+        AckException failure = ackFailure(conduit1.sendWithAck(new DataSyncPacket("x"), "throwing-executor", Duration.ofSeconds(10)));
+
+        assertThat(failure.reason()).isEqualTo(AckException.Reason.REJECTED);
+        assertThat(calls.get()).isZero();
+        assertThat(receiver.metrics().rejected()).isEqualTo(1);
+        assertThat(receiver.metrics().pendingHandlers()).isZero();
+    }
+
     // ===== 6. Signed envelopes =====
 
     private static final byte[] SECRET_A = "secret-of-server-a-32-bytes-long".getBytes(StandardCharsets.UTF_8);
