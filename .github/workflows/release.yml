@@ -89,6 +89,8 @@ jobs:
             echo "::error::No section '## $version' in CHANGELOG.md"
             exit 1
           fi
+          # A relative link (docs/tls.md, MIGRATING.md) points nowhere in a release: point it at the tag
+          perl -pi -e 's{\]\((?!https?://|#|mailto:)([^)\s]+)\)}{](https://github.com/$ENV{GITHUB_REPOSITORY}/blob/$ENV{GITHUB_REF_NAME}/$1)}g' notes.md
           echo "title=$(sed 's/^## //' title.txt)" >> "$GITHUB_OUTPUT"
 
       - name: Create the GitHub release
