@@ -8,4 +8,4 @@ RabbitMQ in containers (`./gradlew examplesTest`, part of `check`).
 ```
 
 What each example shows, how to point them at your brokers, and what to check when a packet does
-not arrive: [Getting started](../docs/GETTING_STARTED.md#the-examples).
+not arrive: [Getting started](../docs/getting-started.md#the-examples).

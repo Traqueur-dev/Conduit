@@ -36,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
- * Every statement of docs/GUARANTEES.md, run against one real broker. Each broker runs on a fixed
+ * Every statement of docs/guarantees.md, run against one real broker. Each broker runs on a fixed
  * host port, so that it can be stopped and started again at the same address.
  */
 abstract class GuaranteesSuite {

@@ -3,7 +3,7 @@
 What Conduit promises, and what it does not, on Redis, RabbitMQ and NATS. Every statement below is
 a test run against real brokers (Redis 7, RabbitMQ 4.4, NATS 2.15) by every build:
 [`GuaranteesSuite`](../guarantees-test/src/test/java/fr/traqueur/conduit/guarantees/GuaranteesSuite.java)
-(named below by its methods), or the [transport TCK](TRANSPORTS.md) where noted. The three brokers
+(named below by its methods), or the [transport TCK](custom-transport.md) where noted. The three brokers
 behave alike, except where a table says otherwise.
 
 ## In short
@@ -68,7 +68,7 @@ measured by freezing the broker for 75 s (`./gradlew :guarantees-test:test -Pgua
 | Handlers run on the handler executor: by default, one thread per instance, `conduit-handler-<instance id>`, one packet at a time. | `threads`; TCK `handlersRunOnExecutorInOrder` |
 | The futures of `send`, `sendTo` and `sendWithAck` complete on a thread of the transport (observed: `lettuce-nioEventLoop-*` on Redis; `AMQP Connection ...` and `pool-*` threads of the RabbitMQ client; jnats threads named `conduit:*`). A callback attached with `thenAccept` usually runs there (or on a thread that waits on the future with `get()`): never block in it, or choose its thread with `thenAcceptAsync(..., executor)`. | `threads` |
 
-See [MINECRAFT.md](MINECRAFT.md) to bring callbacks back to a game server's thread.
+See [minecraft.md](minecraft.md) to bring callbacks back to a game server's thread.
 
 ## Running the checks
 
