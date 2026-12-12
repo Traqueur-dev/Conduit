@@ -134,9 +134,16 @@
 - `QUICKSTART.md`, `DOCUMENTATION_INDEX.md` and the guide in `examples/README.md` are merged into
   [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md). The quick start claimed that an instance
   prints the packets it broadcasts itself: it never receives them; the guide runs two instances.
+- [docs/GUARANTEES.md](docs/GUARANTEES.md): delivery, order, replies, broker outages and threads,
+  each statement a test run on Redis, RabbitMQ and NATS by every build (`guarantees-test`). The
+  README no longer promises "reliable delivery": delivery is at most once.
 - [docs/MINECRAFT.md](docs/MINECRAFT.md): a Paper/Folia plugin and a Velocity plugin, built as
   written and run on Paper 1.21.11 and 26.3, Folia 1.21.11 and 26.3, Velocity 3.5.1 and 4.3.1:
   shading and relocation, handlers on the server thread, replies back on it, shutdown.
+- [docs/TLS.md](docs/TLS.md): TLS on Redis, RabbitMQ and NATS, with a CA the JVM trusts or a
+  private one, run against brokers that only accept TLS (`TlsTest`). It names the two RabbitMQ
+  settings that skip a check: no `enableHostnameVerification()`, and `useSslProtocol()` without
+  an `SSLContext`, which trusts every certificate.
 
 ## 3.0.0 — 2026-12-10
 
