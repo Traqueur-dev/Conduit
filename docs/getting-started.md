@@ -12,7 +12,7 @@ brings the core with it.
 
 ```kotlin
 dependencies {
-    implementation(platform("dev.traqueur.conduit:conduit-bom:4.0.0"))
+    implementation(platform("dev.traqueur.conduit:conduit-bom:5.0.0"))
     implementation("dev.traqueur.conduit:conduit-redis")
 }
 ```
@@ -25,7 +25,7 @@ dependencies {
     <dependency>
       <groupId>dev.traqueur.conduit</groupId>
       <artifactId>conduit-bom</artifactId>
-      <version>4.0.0</version>
+      <version>5.0.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
