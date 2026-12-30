@@ -72,7 +72,7 @@ live in a different package (or plugin) on each side:
 package com.example.network;
 
 import fr.traqueur.conduit.core.PacketMeta;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 
 public final class Packets {
@@ -81,7 +81,7 @@ public final class Packets {
 
     /** Shown on every server. */
     @PacketMeta(wire = "network.announce.v1")
-    public record Announce(String message) implements Packet {}
+    public record Announce(String message) implements BroadcastPacket {}
 
     /** Asked to one server, which answers with its player count. */
     @PacketMeta(wire = "network.players.v1")

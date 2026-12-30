@@ -21,7 +21,7 @@ Out of the box, `JsonSerializer` handles:
 
 ```java
 @PacketMeta(wire = "lobby.last-seen.v1")
-public record LastSeen(String player, Optional<String> server, Instant at) implements Packet {}
+public record LastSeen(String player, Optional<String> server, Instant at) implements BroadcastPacket {}
 ```
 
 ```json

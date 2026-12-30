@@ -3,15 +3,18 @@ package fr.traqueur.conduit.tck;
 import fr.traqueur.conduit.compression.GzipCompressor;
 import fr.traqueur.conduit.core.AckException;
 import fr.traqueur.conduit.core.Conduit;
+import fr.traqueur.conduit.core.ConduitBuilder;
+import fr.traqueur.conduit.core.ConduitOptions;
 import fr.traqueur.conduit.core.PacketMeta;
-import fr.traqueur.conduit.serialization.Serializer;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.packet.Packet;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 import fr.traqueur.conduit.packet.TargetablePacket;
 import fr.traqueur.conduit.security.EnvelopeVerifier.Verdict;
 import fr.traqueur.conduit.security.HmacSigner;
 import fr.traqueur.conduit.security.HmacVerifier;
+import fr.traqueur.conduit.serialization.Serializer;
 import fr.traqueur.conduit.transport.NoRouteException;
 import fr.traqueur.conduit.transport.Transport;
 import org.junit.jupiter.api.AfterEach;
@@ -90,7 +93,7 @@ public abstract class TransportTck {
      * @param senderId the sender
      * @param message  the text
      */
-    public record ChatMessagePacket(UUID senderId, String message) implements Packet {}
+    public record ChatMessagePacket(UUID senderId, String message) implements BroadcastPacket {}
     /**
      * A broadcast on a custom channel.
      *
@@ -99,7 +102,7 @@ public abstract class TransportTck {
      */
 
     @PacketMeta(channel = "player-events")
-    public record PlayerJoinPacket(UUID playerId, String playerName) implements Packet {}
+    public record PlayerJoinPacket(UUID playerId, String playerName) implements BroadcastPacket {}
 
     /**
      * A unicast.
@@ -145,7 +148,7 @@ public abstract class TransportTck {
      */
 
     @PacketMeta(channel = "shared", wire = "test.shared.b.v1")
-    public record SharedB(String value) implements Packet {}
+    public record SharedB(String value) implements BroadcastPacket {}
     /**
      * A packet with an explicit wire name.
      *
@@ -153,7 +156,7 @@ public abstract class TransportTck {
      */
 
     @PacketMeta(wire = "test.rotation.v1")
-    public record RotationV1(String shopId) implements Packet {}
+    public record RotationV1(String shopId) implements BroadcastPacket {}
     /**
      * {@link RotationV1} after a rename of its class: same wire name.
      *
@@ -161,7 +164,7 @@ public abstract class TransportTck {
      */
 
     @PacketMeta(wire = "test.rotation.v1")
-    public record RenamedRotation(String shopId) implements Packet {}
+    public record RenamedRotation(String shopId) implements BroadcastPacket {}
     /**
      * A broadcast with a reply, for the signed envelope tests.
      *
@@ -177,14 +180,14 @@ public abstract class TransportTck {
      */
 
     @PacketMeta(channel = "secure-other", wire = "test.secure.other.v1")
-    public record OtherSecurePacket(String value) implements Packet {}
+    public record OtherSecurePacket(String value) implements BroadcastPacket {}
 
     /**
      * A broadcast numbered for the ordering tests.
      *
      * @param n the number
      */
-    public record SequencePacket(int n) implements Packet {}
+    public record SequencePacket(int n) implements BroadcastPacket {}
 
     /**
      * A reply value.
@@ -263,7 +266,7 @@ public abstract class TransportTck {
      * @return the builder
      * @throws Exception if the transport cannot be made
      */
-    protected Conduit.Builder builder(String instanceId) throws Exception {
+    protected ConduitBuilder builder(String instanceId) throws Exception {
         return builder(instanceId, "");
     }
 
@@ -276,7 +279,7 @@ public abstract class TransportTck {
      * @return the builder
      * @throws Exception if the transport cannot be made
      */
-    protected Conduit.Builder builder(String instanceId, String channelPrefix) throws Exception {
+    protected ConduitBuilder builder(String instanceId, String channelPrefix) throws Exception {
         return Conduit.builder()
                 .transport(newTransport(channelPrefix))
                 .instanceId(instanceId)
@@ -290,7 +293,7 @@ public abstract class TransportTck {
      * @return the started instance
      * @throws Exception if the instance cannot start
      */
-    protected Conduit started(Conduit.Builder builder) throws Exception {
+    protected Conduit started(ConduitOptions<?> builder) throws Exception {
         Conduit conduit = builder.build();
         extra.add(conduit);
         registerPackets(conduit);

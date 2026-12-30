@@ -3,7 +3,7 @@ package examples.basic;
 import examples.support.Brokers;
 import examples.support.Check;
 import fr.traqueur.conduit.core.Conduit;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.redis.RedisTransport;
 
 import java.util.UUID;
@@ -17,7 +17,7 @@ import java.util.concurrent.CountDownLatch;
  */
 public class SimpleBroadcastExample {
 
-    public record ChatMessagePacket(UUID senderId, String message) implements Packet {}
+    public record ChatMessagePacket(UUID senderId, String message) implements BroadcastPacket {}
 
     public static void main(String[] args) throws Exception {
         // The first instance built becomes the default one, used by packet.send()

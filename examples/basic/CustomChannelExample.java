@@ -4,7 +4,7 @@ import examples.support.Brokers;
 import examples.support.Check;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.core.PacketMeta;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.redis.RedisTransport;
 
 import java.util.List;
@@ -19,19 +19,19 @@ import java.util.concurrent.CountDownLatch;
 public class CustomChannelExample {
 
     // On the default channel
-    public record SystemPacket(String systemEvent) implements Packet {}
+    public record SystemPacket(String systemEvent) implements BroadcastPacket {}
 
     @PacketMeta(channel = "player-events")
-    public record PlayerJoinPacket(UUID playerId, String playerName) implements Packet {}
+    public record PlayerJoinPacket(UUID playerId, String playerName) implements BroadcastPacket {}
 
     @PacketMeta(channel = "player-events")
-    public record PlayerLeavePacket(UUID playerId, String playerName) implements Packet {}
+    public record PlayerLeavePacket(UUID playerId, String playerName) implements BroadcastPacket {}
 
     @PacketMeta(channel = "game-events")
-    public record GameStartPacket(String gameId, int playerCount) implements Packet {}
+    public record GameStartPacket(String gameId, int playerCount) implements BroadcastPacket {}
 
     @PacketMeta(channel = "game-events")
-    public record GameEndPacket(String gameId, String winner) implements Packet {}
+    public record GameEndPacket(String gameId, String winner) implements BroadcastPacket {}
 
     public static void main(String[] args) throws Exception {
         Conduit server1 = setupConduit("server-1");

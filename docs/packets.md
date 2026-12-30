@@ -8,7 +8,7 @@ A packet is a record that implements one of four interfaces:
 
 ```java
 // To every instance
-public record Chat(String player, String text) implements Packet {}
+public record Chat(String player, String text) implements BroadcastPacket {}
 // To one instance
 public record Whisper(String to, String text) implements TargetablePacket {}
 // To every instance, acknowledged
@@ -42,14 +42,14 @@ The instance methods accept exactly what the packet's interface offers, like its
 
 | Packet interface                  | Method                                   |
 |-----------------------------------|------------------------------------------|
-| `Packet`                          | `send(packet)`                           |
+| `BroadcastPacket`                 | `send(packet)`                           |
 | `TargetablePacket`                | `sendTo(packet, targetId)`               |
 | `AcknowledgeablePacket`           | `sendWithAck(packet, timeout)`           |
 | `TargetableAcknowledgeablePacket` | `sendWithAck(packet, targetId, timeout)` |
 
-A targetable packet is never broadcast, with or without ACK. A wrong `sendTo` or a targeted
-`sendWithAck` on the wrong type does not compile; any other wrong call throws an
-`UnsupportedOperationException` naming the right method.
+A targetable packet is never broadcast, with or without ACK. Any other call does not compile, and
+neither does a class that implements two of these interfaces. `Packet` is their sealed root: it
+cannot be implemented directly, and a `switch` over the four interfaces is exhaustive.
 
 
 ## Channels
@@ -58,7 +58,7 @@ Packets travel on the default channel unless their type names another:
 
 ```java
 @PacketMeta(channel = "player-events")
-public record PlayerJoin(UUID playerId, String name) implements Packet {}
+public record PlayerJoin(UUID playerId, String name) implements BroadcastPacket {}
 ```
 
 An instance subscribes to a channel when it registers the first type that uses it, and
@@ -72,7 +72,7 @@ and stable across renames:
 
 ```java
 @PacketMeta(channel = "shop", wire = "shop.rotation.v1")
-public record ShopRotation(String shopId, String periodKey) implements Packet {}
+public record ShopRotation(String shopId, String periodKey) implements BroadcastPacket {}
 
 conduit.registerPacket(ShopRotation.class);                    // uses `wire`
 conduit.registerPacket("shop.rotation.v1", ShopRotation.class); // or explicitly
@@ -81,4 +81,4 @@ conduit.registerPacket("shop.rotation.v1", ShopRotation.class); // or explicitly
 Without `wire`, the class's simple name is used, so renaming the class breaks every instance
 that still uses the old name. One wire name for two classes is refused with an `IllegalStateException`
 ("Wire name 'shop.rotation.v1' is already used by ...").
-`Conduit.builder().requireWireNames()` refuses any type without an explicit name.
+`requireWireNames()` on the builder refuses any type without an explicit name.

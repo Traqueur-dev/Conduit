@@ -1,5 +1,26 @@
 # Changelog
 
+## 5.0.0 — Unreleased
+
+Mistakes that threw at runtime no longer compile. The wire format does not change. Upgrading from
+4.x: [MIGRATING.md](MIGRATING.md#migrating-from-4x-to-50).
+
+### Breaking changes
+
+- **`Packet` is sealed, with four exclusive kinds.** A plain broadcast packet implements the new
+  `BroadcastPacket` instead of `Packet`. `TargetablePacket`, `AcknowledgeablePacket<R>` and
+  `TargetableAcknowledgeablePacket<R>` no longer extend one another; the two with a reply share the
+  new sealed `RequestPacket<R>`. A class that implements two kinds does not compile.
+- **A packet can only be sent by the methods of its kind.** `Conduit.send` takes a
+  `BroadcastPacket`, and the packet interfaces no longer inherit methods they cannot honour: the
+  calls that threw an `UnsupportedOperationException` do not compile.
+- **The builder is checked by the compiler.** `Conduit.builder()` only offers `transport(...)`, then
+  every option. `name(...)` and `unregistered()` exclude each other (the name used to be ignored).
+  A null transport or name is refused at once.
+- **`Conduit.Builder` becomes top-level classes:** `ConduitTransportStep`, `ConduitBuilder`,
+  `IdentifiedConduitBuilder`, and `ConduitOptions` for what the last two share. `TransportTck`'s
+  `builder` and `started` use them.
+
 ## 4.0.0 — Typed replies
 
 A major version: an acknowledgeable packet declares the type of its reply, and the sender gets

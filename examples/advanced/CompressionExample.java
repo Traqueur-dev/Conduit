@@ -4,7 +4,8 @@ import examples.support.Brokers;
 import examples.support.Check;
 import fr.traqueur.conduit.compression.GzipCompressor;
 import fr.traqueur.conduit.core.Conduit;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.core.ConduitBuilder;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.redis.RedisTransport;
 
 import java.util.List;
@@ -21,7 +22,7 @@ import java.util.stream.IntStream;
  */
 public class CompressionExample {
 
-    public record PlayerListPacket(List<String> players) implements Packet {}
+    public record PlayerListPacket(List<String> players) implements BroadcastPacket {}
 
     private static final int MAX_ENVELOPE_BYTES = 4 * 1024;
 
@@ -70,7 +71,7 @@ public class CompressionExample {
     }
 
     private static Conduit setupConduit(String instanceId, boolean gzip) {
-        Conduit.Builder builder = Conduit.builder()
+        ConduitBuilder builder = Conduit.builder()
                 .transport(new RedisTransport(Brokers.redis()))
                 .instanceId(instanceId)
                 .maxEnvelopeBytes(MAX_ENVELOPE_BYTES);
