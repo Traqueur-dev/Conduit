@@ -53,13 +53,13 @@ it receives:
 
 ```java
 import fr.traqueur.conduit.core.Conduit;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.redis.RedisConfig;
 import fr.traqueur.conduit.redis.RedisTransport;
 
 public class QuickStart {
 
-    public record HelloPacket(String from, String text) implements Packet {}
+    public record HelloPacket(String from, String text) implements BroadcastPacket {}
 
     public static void main(String[] args) throws Exception {
         String id = args[0];

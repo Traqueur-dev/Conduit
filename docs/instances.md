@@ -30,6 +30,10 @@ send through the instance (`conduit.send`, `sendTo`, `sendWithAck`). It is the s
 Minecraft plugin: the default instance is global to the classloader, so with Conduit shared
 between plugins, `packet.send()` would go through whichever plugin built its instance first.
 
+The builder starts with `transport(...)`: nothing else is available before it. `name(...)` and
+`unregistered()` exclude each other: once one is called, neither is offered any more. A method that
+completes a builder in either state takes a `ConduitOptions<?>`.
+
 ## Registering and removing at runtime
 
 Types and handlers can come and go after `start()`: a module enabled on a running server works.

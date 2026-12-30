@@ -1,7 +1,7 @@
 package fr.traqueur.conduit.internal;
 
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,7 +17,7 @@ class ReplyTypesTest {
 
     record Info(String name) {}
 
-    record Plain() implements Packet {}
+    record Plain() implements BroadcastPacket {}
 
     record Direct() implements AcknowledgeablePacket<Info> {}
 

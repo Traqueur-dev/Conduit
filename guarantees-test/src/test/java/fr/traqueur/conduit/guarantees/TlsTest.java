@@ -3,7 +3,7 @@ package fr.traqueur.conduit.guarantees;
 import com.rabbitmq.client.ConnectionFactory;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.nats.NatsTransport;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.rabbitmq.RabbitMQTransport;
 import fr.traqueur.conduit.redis.RedisConfig;
 import fr.traqueur.conduit.redis.RedisTransport;
@@ -49,7 +49,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
  */
 class TlsTest {
 
-    public record Note(String text) implements Packet {}
+    public record Note(String text) implements BroadcastPacket {}
 
     static final Path TLS = Path.of("src/test/resources/tls");
     static final Path CA = TLS.resolve("ca.crt");

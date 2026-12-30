@@ -4,7 +4,7 @@ import examples.support.Brokers;
 import examples.support.Check;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.core.PacketMeta;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.redis.RedisTransport;
 
 import java.time.Instant;
@@ -18,16 +18,16 @@ import java.util.concurrent.CountDownLatch;
 public class PubSubPatternExample {
 
     @PacketMeta(channel = "orders")
-    public record OrderCreatedEvent(String orderId, double amount, Instant timestamp) implements Packet {}
+    public record OrderCreatedEvent(String orderId, double amount, Instant timestamp) implements BroadcastPacket {}
 
     @PacketMeta(channel = "orders")
-    public record OrderShippedEvent(String orderId, String trackingNumber, Instant timestamp) implements Packet {}
+    public record OrderShippedEvent(String orderId, String trackingNumber, Instant timestamp) implements BroadcastPacket {}
 
     @PacketMeta(channel = "inventory")
-    public record InventoryUpdatedEvent(String productId, int quantity, Instant timestamp) implements Packet {}
+    public record InventoryUpdatedEvent(String productId, int quantity, Instant timestamp) implements BroadcastPacket {}
 
     @PacketMeta(channel = "notifications")
-    public record NotificationEvent(String userId, String message, Instant timestamp) implements Packet {}
+    public record NotificationEvent(String userId, String message, Instant timestamp) implements BroadcastPacket {}
 
     public static void main(String[] args) throws Exception {
         Conduit publisher = setupConduit("publisher");

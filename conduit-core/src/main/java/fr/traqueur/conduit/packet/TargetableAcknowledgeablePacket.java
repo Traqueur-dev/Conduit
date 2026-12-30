@@ -21,54 +21,8 @@ import java.util.concurrent.CompletableFuture;
  * @author Traqueur
  * @see fr.traqueur.conduit.handler.AckHandler
  */
-public interface TargetableAcknowledgeablePacket<R> extends TargetablePacket, AcknowledgeablePacket<R> {
-
-    /**
-     * Not supported: use {@link #sendWithAck(String)}.
-     *
-     * @throws UnsupportedOperationException always
-     */
-    @Override
-    default CompletableFuture<Void> send() {
-        throw new UnsupportedOperationException(
-                "Use sendWithAck(targetId) for acknowledgeable packets. Regular send() is not supported.");
-    }
-
-    /**
-     * Not supported: use {@link #sendWithAck(String)}.
-     *
-     * @param targetId ignored
-     * @throws UnsupportedOperationException always
-     */
-    @Override
-    default CompletableFuture<Void> sendTo(String targetId) {
-        throw new UnsupportedOperationException(
-                "Use sendWithAck(targetId) for acknowledgeable packets. Regular sendTo() is not supported.");
-    }
-
-    /**
-     * Not supported: a targetable packet is never broadcast. Use {@link #sendWithAck(String)}.
-     *
-     * @throws UnsupportedOperationException always
-     */
-    @Override
-    default CompletableFuture<R> sendWithAck() {
-        throw new UnsupportedOperationException(
-                "Use sendWithAck(targetId) for targetable packets. Broadcast sendWithAck() is not supported.");
-    }
-
-    /**
-     * Not supported: a targetable packet is never broadcast. Use
-     * {@link #sendWithAck(String, Duration)}.
-     *
-     * @param timeout ignored
-     * @throws UnsupportedOperationException always
-     */
-    @Override
-    default CompletableFuture<R> sendWithAck(Duration timeout) {
-        throw new UnsupportedOperationException(
-                "Use sendWithAck(targetId, timeout) for targetable packets. Broadcast sendWithAck(timeout) is not supported.");
-    }
+public non-sealed interface TargetableAcknowledgeablePacket<R>
+        extends RequestPacket<R>, Exclusive<TargetableAcknowledgeablePacket<?>> {
 
     /**
      * Sends this packet to one instance through the default instance and waits at most 5 seconds

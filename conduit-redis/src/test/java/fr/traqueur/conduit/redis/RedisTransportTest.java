@@ -3,7 +3,7 @@ package fr.traqueur.conduit.redis;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.core.PacketMeta;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisCommandExecutionException;
 import io.lettuce.core.RedisURI;
@@ -45,9 +45,9 @@ class RedisTransportTest {
     public record AllowedPacket(String value) implements AcknowledgeablePacket<String> {}
 
     @PacketMeta(channel = "forbidden:events", wire = "test.forbidden.v1")
-    public record ForbiddenPacket(String value) implements Packet {}
+    public record ForbiddenPacket(String value) implements BroadcastPacket {}
 
-    public record Hello(String value) implements Packet {}
+    public record Hello(String value) implements BroadcastPacket {}
 
     private final List<Conduit> conduits = new CopyOnWriteArrayList<>();
 

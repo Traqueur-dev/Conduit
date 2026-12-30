@@ -2,9 +2,10 @@ package fr.traqueur.conduit.guarantees;
 
 import fr.traqueur.conduit.core.AckException;
 import fr.traqueur.conduit.core.Conduit;
+import fr.traqueur.conduit.core.IdentifiedConduitBuilder;
 import fr.traqueur.conduit.core.PacketMeta;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 import fr.traqueur.conduit.redis.RedisConfig;
 import fr.traqueur.conduit.redis.RedisTransport;
@@ -46,7 +47,7 @@ class MigratingTest {
     public record Reload(String file) implements AcknowledgeablePacket<Void> {}
     public record Balance(UUID player) implements TargetableAcknowledgeablePacket<Long> {}
 
-    public record Chat(String text) implements Packet {}
+    public record Chat(String text) implements BroadcastPacket {}
 
     @SuppressWarnings("rawtypes")
     public record Raw() implements AcknowledgeablePacket {}
@@ -185,7 +186,7 @@ class MigratingTest {
     }
 
     @PacketMeta(channel = "admin")
-    public record Kick(String player) implements Packet {}
+    public record Kick(String player) implements BroadcastPacket {}
 
     @Test
     @DisplayName("The policy of MIGRATING.md section 8 refuses admin packets from anyone but the proxy")
@@ -216,7 +217,7 @@ class MigratingTest {
     }
 
     Conduit signed(String id, HmacSigner signer, EnvelopeVerifier verifier) {
-        Conduit.Builder builder = Conduit.builder()
+        IdentifiedConduitBuilder builder = Conduit.builder()
                 .transport(new RedisTransport(RedisConfig.of(REDIS.getHost(), REDIS.getMappedPort(6379))))
                 .instanceId(id)
                 .signer(signer)

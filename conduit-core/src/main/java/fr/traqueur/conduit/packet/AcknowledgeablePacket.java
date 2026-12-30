@@ -23,18 +23,7 @@ import java.util.concurrent.CompletableFuture;
  * @author Traqueur
  * @see fr.traqueur.conduit.handler.AckHandler
  */
-public interface AcknowledgeablePacket<R> extends Packet {
-
-    /**
-     * Not supported: an acknowledgeable packet is sent with {@link #sendWithAck()}.
-     *
-     * @throws UnsupportedOperationException always
-     */
-    @Override
-    default CompletableFuture<Void> send() {
-        throw new UnsupportedOperationException(
-                "Use sendWithAck() for acknowledgeable packets. Regular send() is not supported.");
-    }
+public non-sealed interface AcknowledgeablePacket<R> extends RequestPacket<R>, Exclusive<AcknowledgeablePacket<?>> {
 
     /**
      * Broadcasts this packet through the default instance and waits at most 5 seconds for a reply.

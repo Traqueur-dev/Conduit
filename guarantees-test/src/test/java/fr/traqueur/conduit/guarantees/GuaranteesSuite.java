@@ -6,7 +6,7 @@ import com.github.dockerjava.api.model.PortBinding;
 import com.github.dockerjava.api.model.Ports;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 import fr.traqueur.conduit.packet.TargetablePacket;
 import fr.traqueur.conduit.transport.NoRouteException;
@@ -41,7 +41,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
  */
 abstract class GuaranteesSuite {
 
-    public record Note(int n) implements Packet {}
+    public record Note(int n) implements BroadcastPacket {}
 
     public record Direct(int n) implements TargetablePacket {}
 

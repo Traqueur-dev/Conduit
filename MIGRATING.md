@@ -1,3 +1,29 @@
+# Migrating
+
+- [From 4.x to 5.0](#migrating-from-4x-to-50)
+- [From 3.x to 4.0](#migrating-from-3x-to-40)
+
+# Migrating from 4.x to 5.0
+
+5.0 moves to compile time the mistakes that 4.x reported when the code ran. The wire format does
+not change. The Java API does: recompile everything that uses Conduit, classes compiled against 4.x
+fail to load or link with 5.0.
+
+| 4.x                                        | 5.0                                              |
+|--------------------------------------------|--------------------------------------------------|
+| `implements Packet`                        | `implements BroadcastPacket`                     |
+| `send(packet)` on a variable typed `Packet` | type it `BroadcastPacket`, or `switch` on the four kinds |
+| `TargetablePacket` or `AcknowledgeablePacket` as a type that also covers `TargetableAcknowledgeablePacket` | `RequestPacket<R>` for the two packets with a reply |
+| a class that implements two packet interfaces | one interface; with a reply from one instance, `TargetableAcknowledgeablePacket` |
+| options before `.transport(...)`           | `.transport(...)` first                          |
+| `.name(...)` with `.unregistered()`        | one of them (4.x ignored the name)               |
+| `Conduit.Builder`                          | `ConduitBuilder`; `IdentifiedConduitBuilder` after `name` or `unregistered`; `ConduitOptions<?>` for either |
+| `TransportTck.builder(...)`, `started(Conduit.Builder)` | return `ConduitBuilder`, take `ConduitOptions<?>` |
+
+`Conduit.builder().transport(...)....build()`, handlers, and the other three packet interfaces are
+written as before. `send`, `sendTo` and `sendWithAck` no longer throw an
+`UnsupportedOperationException`: the calls that did no longer compile.
+
 # Migrating from 3.x to 4.0
 
 4.0 changes how a request gets its answer: an acknowledgeable packet declares the type of its
