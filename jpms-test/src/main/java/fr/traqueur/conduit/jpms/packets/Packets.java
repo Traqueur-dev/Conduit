@@ -1,6 +1,6 @@
 package fr.traqueur.conduit.jpms.packets;
 
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 
 import java.time.Instant;
@@ -12,7 +12,7 @@ public final class Packets {
     private Packets() {}
 
     /** A broadcast. */
-    public record Chat(String player, String text, Instant at) implements Packet {}
+    public record Chat(String player, String text, Instant at) implements BroadcastPacket {}
 
     /** A reply value. */
     public record PlayerInfo(String name, int level, Optional<String> clan) {}
@@ -24,7 +24,7 @@ public final class Packets {
     public record ListNames() implements TargetableAcknowledgeablePacket<List<String>> {}
 
     /** A plain class: Gson sets its private field, which needs the package opened. */
-    public static final class Note implements Packet {
+    public static final class Note implements BroadcastPacket {
         private String text;
 
         /** For Gson. */

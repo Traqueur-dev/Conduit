@@ -3,7 +3,7 @@ package examples.advanced;
 import examples.support.Brokers;
 import examples.support.Check;
 import fr.traqueur.conduit.core.Conduit;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.rabbitmq.RabbitMQTransport;
 import fr.traqueur.conduit.redis.RedisTransport;
 
@@ -19,7 +19,7 @@ import java.util.concurrent.CountDownLatch;
  */
 public class MultiTransportExample {
 
-    public record EventPacket(String eventType, String data) implements Packet {}
+    public record EventPacket(String eventType, String data) implements BroadcastPacket {}
 
     public static void main(String[] args) throws Exception {
         // This application, on two networks

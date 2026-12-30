@@ -12,7 +12,7 @@ brings the core with it.
 
 ```kotlin
 dependencies {
-    implementation(platform("dev.traqueur.conduit:conduit-bom:4.0.0"))
+    implementation(platform("dev.traqueur.conduit:conduit-bom:5.0.0"))
     implementation("dev.traqueur.conduit:conduit-redis")
 }
 ```
@@ -25,7 +25,7 @@ dependencies {
     <dependency>
       <groupId>dev.traqueur.conduit</groupId>
       <artifactId>conduit-bom</artifactId>
-      <version>4.0.0</version>
+      <version>5.0.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -53,13 +53,13 @@ it receives:
 
 ```java
 import fr.traqueur.conduit.core.Conduit;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.redis.RedisConfig;
 import fr.traqueur.conduit.redis.RedisTransport;
 
 public class QuickStart {
 
-    public record HelloPacket(String from, String text) implements Packet {}
+    public record HelloPacket(String from, String text) implements BroadcastPacket {}
 
     public static void main(String[] args) throws Exception {
         String id = args[0];

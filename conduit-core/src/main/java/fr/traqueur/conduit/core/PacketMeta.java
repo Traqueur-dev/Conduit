@@ -10,7 +10,7 @@ import java.lang.annotation.Target;
  *
  * <pre>
  * {@literal @}PacketMeta(channel = "shop", wire = "shop.rotation.v1")
- * public record ShopRotationPacket(String shopId, String periodKey) implements Packet {}
+ * public record ShopRotationPacket(String shopId, String periodKey) implements BroadcastPacket {}
  * </pre>
  *
  * @author Traqueur
@@ -30,7 +30,7 @@ public @interface PacketMeta {
      * The name of this type on the wire. It is what a receiver uses to find the class, so it must
      * be unique across everything that shares the bus and stable across renames. Empty: the class
      * simple name (refused when the Conduit is built with
-     * {@link Conduit.Builder#requireWireNames()}).
+     * {@link ConduitOptions#requireWireNames()}).
      *
      * @return the wire name
      */

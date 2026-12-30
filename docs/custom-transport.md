@@ -30,7 +30,7 @@ Add the suite to the tests:
 **Gradle (Kotlin DSL):**
 ```kotlin
 dependencies {
-    testImplementation(platform("dev.traqueur.conduit:conduit-bom:4.0.0"))
+    testImplementation(platform("dev.traqueur.conduit:conduit-bom:5.0.0"))
     testImplementation("dev.traqueur.conduit:conduit-transport-tck")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.0.1")
 }
@@ -45,7 +45,7 @@ tasks.test {
 <dependency>
   <groupId>dev.traqueur.conduit</groupId>
   <artifactId>conduit-transport-tck</artifactId>
-  <version>4.0.0</version>
+  <version>5.0.0</version>
   <scope>test</scope>
 </dependency>
 ```
@@ -64,7 +64,7 @@ class MyTransportTckTest extends TransportTck {
 }
 ```
 
-JUnit runs the inherited tests, 48 in 4.0.0: broadcast and unicast, acknowledgments and typed
+JUnit runs the inherited tests, 48 in 5.0.0: broadcast and unicast, acknowledgments and typed
 replies, custom channels and prefixes, ordering, a unicast without recipient, a disconnected
 transport, size and queue limits, signed envelopes and replays. Every instance a test builds talks
 through a fresh transport from `newTransport`, on that same backend.

@@ -1,6 +1,6 @@
 package fr.traqueur.conduit.handler;
 
-import fr.traqueur.conduit.packet.AcknowledgeablePacket;
+import fr.traqueur.conduit.packet.RequestPacket;
 
 /**
  * Handler of an acknowledgeable packet, which answers through {@link Reply}.
@@ -19,7 +19,7 @@ import fr.traqueur.conduit.packet.AcknowledgeablePacket;
  * @see PacketHandler
  */
 @FunctionalInterface
-public interface AckHandler<T extends AcknowledgeablePacket<R>, R> {
+public interface AckHandler<T extends RequestPacket<R>, R> {
 
     /**
      * Handles a received packet.

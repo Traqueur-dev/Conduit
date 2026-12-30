@@ -1,14 +1,15 @@
 package fr.traqueur.conduit.core;
 
-import fr.traqueur.conduit.tck.TransportTck;
 import fr.traqueur.conduit.memory.InMemoryBus;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.packet.Packet;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 import fr.traqueur.conduit.packet.TargetablePacket;
 import fr.traqueur.conduit.security.HmacSigner;
 import fr.traqueur.conduit.security.HmacVerifier;
 import fr.traqueur.conduit.serialization.JsonSerializer;
+import fr.traqueur.conduit.tck.TransportTck;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,12 +27,12 @@ import static org.awaitility.Awaitility.await;
 
 class ConduitUnitTest {
 
-    public record Ping(String value) implements Packet {}
+    public record Ping(String value) implements BroadcastPacket {}
 
     public record AckPing(String value) implements AcknowledgeablePacket<Void> {}
 
     @PacketMeta(channel = "custom")
-    public record Custom(String value) implements Packet {}
+    public record Custom(String value) implements BroadcastPacket {}
 
     @AfterEach
     void reset() {
@@ -50,7 +51,7 @@ class ConduitUnitTest {
     @Test
     @DisplayName("An unregistered instance is neither the default nor found by name")
     void unregisteredStaysOutOfTheRegistry() {
-        Conduit hidden = Conduit.builder().transport(new InMemoryBus().transport()).name("hidden").unregistered().build();
+        Conduit hidden = Conduit.builder().transport(new InMemoryBus().transport()).instanceId("hidden").unregistered().build();
 
         assertThatThrownBy(Conduit::getInstance).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> Conduit.getInstance("hidden")).isInstanceOf(IllegalArgumentException.class);
@@ -99,7 +100,7 @@ class ConduitUnitTest {
     @DisplayName("The reply channel is reserved")
     void ackChannelIsReserved() {
         @PacketMeta(channel = "conduit:packets:ack")
-        record Squatter() implements Packet {}
+        record Squatter() implements BroadcastPacket {}
         Conduit conduit = Conduit.builder().transport(new InMemoryBus().transport()).unregistered().build();
         assertThatThrownBy(() -> conduit.registerPacket(Squatter.class)).isInstanceOf(IllegalArgumentException.class);
     }
@@ -211,21 +212,6 @@ class ConduitUnitTest {
         conduit.start();
 
         assertThat(conduit.send(new Ping("ok"))).isCompleted();
-        assertThatThrownBy(() -> conduit.send(new Kick("x")))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendTo(packet, targetId)");
-        assertThatThrownBy(() -> conduit.send(new AckPing("x")))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, timeout)");
-        assertThatThrownBy(() -> conduit.send(new Sync("x")))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeout)");
-        assertThatThrownBy(() -> conduit.sendTo(new Sync("x"), "b"))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeout)");
-        // A targetable packet is never broadcast, not even with an ACK.
-        assertThatThrownBy(() -> conduit.sendWithAck(new Sync("x"), Duration.ofSeconds(1)))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck(packet, targetId, timeout)");
-        // The default methods say the same.
-        assertThatThrownBy(() -> new Kick("x").send()).isInstanceOf(UnsupportedOperationException.class);
-        assertThatThrownBy(() -> new Sync("x").sendWithAck()).isInstanceOf(UnsupportedOperationException.class);
-        assertThatThrownBy(() -> new Sync("x").sendWithAck(Duration.ofSeconds(1))).isInstanceOf(UnsupportedOperationException.class);
         conduit.shutdown();
     }
 
@@ -365,9 +351,9 @@ class ConduitUnitTest {
     @Test
     @DisplayName("The limits must be positive")
     void limitsMustBePositive() {
-        assertThatThrownBy(() -> Conduit.builder().maxEnvelopeBytes(0))
+        assertThatThrownBy(() -> Conduit.builder().transport(new InMemoryBus().transport()).maxEnvelopeBytes(0))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("maxEnvelopeBytes must be positive: 0");
-        assertThatThrownBy(() -> Conduit.builder().maxPendingHandlers(-1))
+        assertThatThrownBy(() -> Conduit.builder().transport(new InMemoryBus().transport()).maxPendingHandlers(-1))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("maxPendingHandlers must be positive: -1");
     }
 

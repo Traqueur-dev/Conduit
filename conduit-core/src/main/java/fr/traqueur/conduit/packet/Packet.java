@@ -1,34 +1,21 @@
 package fr.traqueur.conduit.packet;
 
-import fr.traqueur.conduit.core.Conduit;
-import fr.traqueur.conduit.core.PacketMeta;
-
-import java.util.concurrent.CompletableFuture;
-
 /**
- * Base interface for all packets. Implementations should be records.
+ * Root of all packets. Sealed: a packet implements exactly one of its four kinds, preferably as a
+ * record.
  *
- * <pre>
- * {@literal @}PacketMeta(channel = "events", wire = "events.start.v1")
- * public record EventStartPacket(String eventId) implements Packet {}
- * </pre>
+ * <ul>
+ *   <li>{@link BroadcastPacket}: sent to every instance;</li>
+ *   <li>{@link TargetablePacket}: sent to one instance;</li>
+ *   <li>{@link AcknowledgeablePacket}: sent to every instance, the first reply wins;</li>
+ *   <li>{@link TargetableAcknowledgeablePacket}: sent to one instance, which replies.</li>
+ * </ul>
  *
- * <p>The default methods go through the default instance ({@link Conduit#getInstance()}); with
- * several instances, or one built {@linkplain Conduit.Builder#unregistered() unregistered},
- * call {@code conduit.send(packet)} instead.</p>
+ * <p>Each kind offers only the methods that can send it, and a class that implements two of them
+ * does not compile.</p>
  *
  * @author Traqueur
- * @see PacketMeta
+ * @see fr.traqueur.conduit.core.PacketMeta
  */
-public interface Packet {
-
-    /**
-     * Broadcasts this packet through the default instance.
-     *
-     * @return a future that completes once the transport published it
-     * @throws IllegalStateException if there is no default instance
-     */
-    default CompletableFuture<Void> send() {
-        return Conduit.getInstance().send(this);
-    }
+public sealed interface Packet permits BroadcastPacket, TargetablePacket, RequestPacket {
 }

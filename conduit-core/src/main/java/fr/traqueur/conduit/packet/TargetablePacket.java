@@ -17,20 +17,7 @@ import java.util.concurrent.CompletableFuture;
  *
  * @author Traqueur
  */
-public interface TargetablePacket extends Packet {
-
-    /**
-     * Regular send is not supported for targetable packets.
-     * Use {@link #sendTo(String)} instead.
-     *
-     * @throws UnsupportedOperationException always thrown
-     */
-    @Override
-    default CompletableFuture<Void> send() {
-        throw new UnsupportedOperationException(
-                "Use sendTo(String targetId) for targetable packets. Regular send() is not supported."
-        );
-    }
+public non-sealed interface TargetablePacket extends Packet, Exclusive<TargetablePacket> {
 
     /**
      * Sends this packet to a specific target instance (unicast).

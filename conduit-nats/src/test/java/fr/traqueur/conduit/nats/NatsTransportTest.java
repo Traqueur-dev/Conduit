@@ -3,7 +3,7 @@ package fr.traqueur.conduit.nats;
 import fr.traqueur.conduit.core.Conduit;
 import fr.traqueur.conduit.core.PacketMeta;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
-import fr.traqueur.conduit.packet.Packet;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import io.nats.client.Connection;
 import io.nats.client.Dispatcher;
 import io.nats.client.Nats;
@@ -49,9 +49,9 @@ class NatsTransportTest {
     public record AllowedPacket(String value) implements AcknowledgeablePacket<String> {}
 
     @PacketMeta(channel = "forbidden-events", wire = "test.forbidden.v1")
-    public record ForbiddenPacket(String value) implements Packet {}
+    public record ForbiddenPacket(String value) implements BroadcastPacket {}
 
-    public record Hello(String value) implements Packet {}
+    public record Hello(String value) implements BroadcastPacket {}
 
     private final List<Conduit> conduits = new CopyOnWriteArrayList<>();
 

@@ -1,7 +1,7 @@
 package fr.traqueur.conduit.core;
 
-import fr.traqueur.conduit.tck.TransportTck;
 import fr.traqueur.conduit.memory.InMemoryBus;
+import fr.traqueur.conduit.tck.TransportTck;
 import fr.traqueur.conduit.transport.Transport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,7 +36,7 @@ class InMemoryConduitIntegrationTest extends TransportTck {
 
     /** Handlers on the delivering thread too, so that everything has happened when send returns. */
     @Override
-    protected Conduit.Builder builder(String instanceId, String channelPrefix) throws Exception {
+    protected ConduitBuilder builder(String instanceId, String channelPrefix) throws Exception {
         return super.builder(instanceId, channelPrefix).handlerExecutor(Runnable::run);
     }
 

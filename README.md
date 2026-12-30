@@ -11,6 +11,12 @@
 public record Balance(String player) implements TargetableAcknowledgeablePacket<Long> {}
 
 // On the bank
+Conduit bank = Conduit.builder()
+        .transport(new RedisTransport(RedisConfig.localhost()))
+        .instanceId("bank")
+        .build();
+Map<String, Long> balances = Map.of("Steve", 120L);
+bank.registerPacket(Balance.class);
 bank.registerHandler(Balance.class, (request, reply) -> {
     Long balance = balances.get(request.player());
     if (balance == null) {
@@ -19,8 +25,15 @@ bank.registerHandler(Balance.class, (request, reply) -> {
         reply.ok(balance);
     }
 });
+bank.start();
 
 // On a lobby
+Conduit lobby = Conduit.builder()
+        .transport(new RedisTransport(RedisConfig.localhost()))
+        .instanceId("lobby-1")
+        .build();
+lobby.registerPacket(Balance.class);
+lobby.start();
 lobby.sendWithAck(new Balance("Steve"), "bank", Duration.ofSeconds(2))
         .thenAccept(balance -> System.out.println("Steve has " + balance));
 ```
@@ -47,7 +60,7 @@ Gradle (Kotlin DSL):
 
 ```kotlin
 dependencies {
-    implementation("dev.traqueur.conduit:conduit-redis:4.0.0")
+    implementation("dev.traqueur.conduit:conduit-redis:5.0.0")
     // or conduit-rabbitmq, conduit-nats
 }
 ```
@@ -56,7 +69,7 @@ Gradle (Groovy DSL):
 
 ```groovy
 dependencies {
-    implementation 'dev.traqueur.conduit:conduit-redis:4.0.0'
+    implementation 'dev.traqueur.conduit:conduit-redis:5.0.0'
 }
 ```
 
@@ -66,13 +79,13 @@ Maven:
 <dependency>
     <groupId>dev.traqueur.conduit</groupId>
     <artifactId>conduit-redis</artifactId>
-    <version>4.0.0</version>
+    <version>5.0.0</version>
 </dependency>
 ```
 
 A BOM, `dev.traqueur.conduit:conduit-bom`, aligns the versions of every module. First time?
 [Getting started](docs/getting-started.md) runs two instances in a few minutes. Upgrading from
-3.x? See [MIGRATING.md](MIGRATING.md). Building a Minecraft network? See
+3.x or 4.x? See [MIGRATING.md](MIGRATING.md). Building a Minecraft network? See
 [docs/minecraft.md](docs/minecraft.md).
 
 ## Why not the broker's client directly?
@@ -140,8 +153,8 @@ the three brokers.
   not tested.
 - **On a frozen RabbitMQ**, a `send` future stays pending: bound it with `orTimeout`. Redis and
   NATS fail it after their command timeout.
-- **One format per bus.** Every instance must use the same serializer and compressor, and 3.x and
-  4.0 instances cannot share a bus.
+- **One format per bus.** Every instance must use the same serializer and compressor, and a 3.x
+  instance cannot share a bus with a later one.
 - In a **modular application**, open the packages of your packets and replies to
   `com.google.gson` ([Java modules](docs/modules.md)).
 

@@ -1,6 +1,6 @@
 package fr.traqueur.conduit.internal;
 
-import fr.traqueur.conduit.packet.AcknowledgeablePacket;
+import fr.traqueur.conduit.packet.RequestPacket;
 
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.ParameterizedType;
@@ -25,11 +25,11 @@ public final class ReplyTypes {
      * The reply type of a packet class.
      *
      * @param packetClass the packet class
-     * @return the reply type, or null if the class is not an {@link AcknowledgeablePacket}
+     * @return the reply type, or null if the class is not an {@link RequestPacket}
      * @throws IllegalArgumentException if the class implements it without a concrete reply type
      */
     public static Type of(Class<?> packetClass) {
-        if (!AcknowledgeablePacket.class.isAssignableFrom(packetClass)) {
+        if (!RequestPacket.class.isAssignableFrom(packetClass)) {
             return null;
         }
         Type found = find(packetClass, Map.of());
@@ -54,17 +54,17 @@ public final class ReplyTypes {
 
     private static Type inspect(Type type, Map<TypeVariable<?>, Type> bindings) {
         if (type instanceof Class<?> raw) {
-            if (raw == AcknowledgeablePacket.class) {
+            if (raw == RequestPacket.class) {
                 return raw.getTypeParameters()[0]; // raw use: no reply type, reported by of()
             }
-            return AcknowledgeablePacket.class.isAssignableFrom(raw) ? find(raw, Map.of()) : null;
+            return RequestPacket.class.isAssignableFrom(raw) ? find(raw, Map.of()) : null;
         }
         if (type instanceof ParameterizedType parameterized && parameterized.getRawType() instanceof Class<?> raw) {
-            if (!AcknowledgeablePacket.class.isAssignableFrom(raw)) {
+            if (!RequestPacket.class.isAssignableFrom(raw)) {
                 return null;
             }
             Type[] args = parameterized.getActualTypeArguments();
-            if (raw == AcknowledgeablePacket.class) {
+            if (raw == RequestPacket.class) {
                 return resolve(args[0], bindings);
             }
             TypeVariable<?>[] params = raw.getTypeParameters();

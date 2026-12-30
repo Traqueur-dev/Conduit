@@ -13,6 +13,7 @@ import fr.traqueur.conduit.memory.InMemoryBus;
 import fr.traqueur.conduit.nats.NatsConfig;
 import fr.traqueur.conduit.nats.NatsTransport;
 import fr.traqueur.conduit.packet.AcknowledgeablePacket;
+import fr.traqueur.conduit.packet.BroadcastPacket;
 import fr.traqueur.conduit.packet.Packet;
 import fr.traqueur.conduit.packet.TargetableAcknowledgeablePacket;
 import fr.traqueur.conduit.packet.TargetablePacket;
@@ -69,7 +70,7 @@ class UsageTest {
     public record PlayerInfo(String name, int level) {}
 
     // To every instance
-    public record Chat(String player, String text) implements Packet {}
+    public record Chat(String player, String text) implements BroadcastPacket {}
     // To one instance
     public record Whisper(String to, String text) implements TargetablePacket {}
     // To every instance, acknowledged
@@ -78,25 +79,25 @@ class UsageTest {
     public record GetPlayer(String name) implements TargetableAcknowledgeablePacket<PlayerInfo> {}
 
     @PacketMeta(channel = "player-events")
-    public record PlayerJoin(UUID playerId, String name) implements Packet {}
+    public record PlayerJoin(UUID playerId, String name) implements BroadcastPacket {}
 
     @PacketMeta(channel = "shop", wire = "shop.rotation.v1")
-    public record ShopRotation(String shopId, String periodKey) implements Packet {}
+    public record ShopRotation(String shopId, String periodKey) implements BroadcastPacket {}
 
     @PacketMeta(channel = "shop", wire = "shop.rotation.v1")
-    public record OtherRotation(String shopId) implements Packet {}
+    public record OtherRotation(String shopId) implements BroadcastPacket {}
 
     // ===== README.md =====
     public record Balance(String player) implements TargetableAcknowledgeablePacket<Long> {}
 
-    public record Announcement(String text) implements Packet {}
+    public record Announcement(String text) implements BroadcastPacket {}
 
     @PacketMeta(channel = "admin")
-    public record Kick(String player) implements Packet {}
+    public record Kick(String player) implements BroadcastPacket {}
 
     public record BlockPos(int x, int y, int z) {}
 
-    public record Place(BlockPos at) implements Packet {}
+    public record Place(BlockPos at) implements BroadcastPacket {}
 
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine")
             .withExposedPorts(6379)
@@ -246,8 +247,6 @@ class UsageTest {
         assertThat(noRoute.getCause()).isInstanceOf(NoRouteException.class);
 
         conduit.registerPacket(ReloadConfig.class);
-        Throwable wrong = catchThrowable(() -> conduit.send(new ReloadConfig("x")));
-        assertThat(wrong).isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("sendWithAck");
     }
 
     @Test
