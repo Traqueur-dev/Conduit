@@ -22,4 +22,4 @@
 - [Writing a transport](custom-transport.md): another broker, checked by `conduit-transport-tck`
 
 The [Javadoc](https://javadoc.io/doc/dev.traqueur.conduit/conduit-core) is the complete reference;
-[MIGRATING.md](../MIGRATING.md) lists the changes of 4.0.
+[MIGRATING.md](../MIGRATING.md) lists the changes of 4.0 and 5.0.

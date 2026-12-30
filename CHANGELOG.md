@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.0.0 — Unreleased
+## 5.0.0 — Compile-time safety
 
 Mistakes that threw at runtime no longer compile. The wire format does not change. Upgrading from
 4.x: [MIGRATING.md](MIGRATING.md#migrating-from-4x-to-50).

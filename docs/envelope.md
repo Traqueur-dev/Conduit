@@ -1,9 +1,9 @@
 # Conduit envelope — format version 3
 
 Every message Conduit puts on a transport, packet or acknowledgment, is one envelope. The format is
-versioned: version 3 (Conduit 4.0) carries typed replies in ACK responses. An instance refuses any
-other version, so 3.x and 4.x instances cannot share a bus: upgrade every instance on a bus
-together.
+versioned: version 3 (since Conduit 4.0) carries typed replies in ACK responses. An instance refuses any
+other version, so a 3.x instance cannot share a bus with a later one: upgrade every instance on a
+bus together.
 
 ## Layout
 
